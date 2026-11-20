@@ -1,15 +1,16 @@
 use crate::error::JingleError;
 
+use crate::modeling::expression::{
+    ShiftKind, bool_to_bv, int_carry, int_sborrow, int_scarry, lzcount, popcount, shift, subpiece,
+};
 use crate::varnode::ResolvedVarnode::{Direct, Indirect};
 use crate::varnode::{ResolvedIndirectVarNode, ResolvedVarnode};
 use jingle_sleigh::{
     GeneralizedVarNode, PcodeOperation, SleighArchInfo, SpaceType, create_varnode,
 };
-use std::cmp::{Ordering, min};
 use std::collections::HashSet;
 use std::fmt::Debug;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::ops::{Add, Neg};
 use tracing::instrument;
 use z3::ast::{Ast, BV, Bool};
 
@@ -319,9 +320,8 @@ pub(crate) trait TranslationContext: ModelingContext {
                 self.write(&output.into(), or)
             }
             PcodeOperation::IntNegate { input, output } => {
-                let bv = self.read_and_track(input.into())?;
-                let neg = bv.neg();
-                self.write(&output.into(), neg)
+                let a = self.read_and_track(input.into())?;
+                self.write(&output.into(), a.bvnot())
             }
             PcodeOperation::IntMult {
                 input0,
@@ -378,204 +378,187 @@ pub(crate) trait TranslationContext: ModelingContext {
                 input1,
                 output,
             } => {
-                let bv1 = self.read_and_track(input0.into())?;
-                let mut bv2 = self.read_and_track(input1.into())?;
-                match bv1.get_size().cmp(&bv2.get_size()) {
-                    Ordering::Less => bv2 = bv2.extract(bv1.get_size() - 1, 0),
-                    Ordering::Greater => bv2 = bv2.zero_ext(bv1.get_size() - bv2.get_size()),
-                    _ => {}
-                }
-                let rshift = bv1.bvlshr(&bv2);
-                self.write(&output.into(), rshift)
+                let a = self.read_and_track(input0.into())?;
+                let b = self.read_and_track(input1.into())?;
+                self.write(&output.into(), shift(&a, &b, ShiftKind::LogicalRight))
             }
             PcodeOperation::IntSignedRightShift {
                 input0,
                 input1,
                 output,
             } => {
-                let bv1 = self.read_and_track(input0.into())?;
-                let mut bv2 = self.read_and_track(input1.into())?;
-                match bv1.get_size().cmp(&bv2.get_size()) {
-                    Ordering::Less => bv2 = bv2.extract(bv1.get_size() - 1, 0),
-                    Ordering::Greater => bv2 = bv2.zero_ext(bv1.get_size() - bv2.get_size()),
-                    _ => {}
-                }
-                let rshift = bv1.bvashr(&bv2);
-                self.write(&output.into(), rshift)
+                let a = self.read_and_track(input0.into())?;
+                let b = self.read_and_track(input1.into())?;
+                self.write(&output.into(), shift(&a, &b, ShiftKind::ArithmeticRight))
             }
             PcodeOperation::IntLeftShift {
                 input0,
                 input1,
                 output,
             } => {
-                let mut bv1 = self.read_and_track(input0.into())?;
-                let mut bv2 = self.read_and_track(input1.into())?;
-                match bv1.get_size().cmp(&bv2.get_size()) {
-                    Ordering::Less => bv1 = bv1.zero_ext(bv2.get_size() - bv1.get_size()),
-                    Ordering::Greater => bv2 = bv2.zero_ext(bv1.get_size() - bv2.get_size()),
-                    _ => {}
-                }
-                let lshift = bv1.bvshl(&bv2);
-                self.write(&output.into(), lshift)
+                let a = self.read_and_track(input0.into())?;
+                let b = self.read_and_track(input1.into())?;
+                self.write(&output.into(), shift(&a, &b, ShiftKind::Left))
             }
             PcodeOperation::IntCarry {
                 input0,
                 input1,
                 output,
             } => {
-                let in0 = self.read_and_track(input0.into())?;
-                let in1 = self.read_and_track(input1.into())?;
-                // bool arg seems to be for whether this check is signed
-                let carry_bool = in0.bvadd_no_overflow(&in1, false);
-                let out_bv = carry_bool.ite(&BV::from_i64(0, 8), &BV::from_i64(1, 8));
-                self.write(&output.into(), out_bv)
+                let a = self.read_and_track(input0.into())?;
+                let b = self.read_and_track(input1.into())?;
+                self.write(
+                    &output.into(),
+                    bool_to_bv(&int_carry(&a, &b), output.size() as u32 * 8),
+                )
             }
             PcodeOperation::IntSignedCarry {
                 input0,
                 input1,
                 output,
             } => {
-                let in0 = self.read_and_track(input0.into())?;
-                let in1 = self.read_and_track(input1.into())?;
-                // bool arg seems to be for whether this check is signed
-                let carry_bool = in0.bvadd_no_overflow(&in1, true);
-                let out_bv = carry_bool.ite(&BV::from_i64(0, 8), &BV::from_i64(1, 8));
-                self.write(&output.into(), out_bv)
+                let a = self.read_and_track(input0.into())?;
+                let b = self.read_and_track(input1.into())?;
+                self.write(
+                    &output.into(),
+                    bool_to_bv(&int_scarry(&a, &b), output.size() as u32 * 8),
+                )
             }
             PcodeOperation::IntSignedBorrow {
                 input0,
                 input1,
                 output,
             } => {
-                let in0 = self.read_and_track(input0.into())?;
-                let in1 = self.read_and_track(input1.into())?;
-                // todo: need to do some experimentation as to what the intended
-                // meaning of "overflow" is in sleigh vs what it means in z3
-                let borrow_bool = in0.bvsub_no_underflow(&in1, true);
-                let out_bv = borrow_bool.ite(&BV::from_i64(0, 8), &BV::from_i64(1, 8));
-                self.write(&output.into(), out_bv)
+                let a = self.read_and_track(input0.into())?;
+                let b = self.read_and_track(input1.into())?;
+                self.write(
+                    &output.into(),
+                    bool_to_bv(&int_sborrow(&a, &b), output.size() as u32 * 8),
+                )
             }
             PcodeOperation::Int2Comp { input, output } => {
-                let in0 = self.read_and_track(input.into())?;
-                let flipped = in0.bvneg().add(BV::from_u64(1, in0.get_size()));
-                self.write(&output.into(), flipped)
+                let a = self.read_and_track(input.into())?;
+                self.write(&output.into(), a.bvneg())
             }
             PcodeOperation::IntSignedLess {
                 input0,
                 input1,
                 output,
             } => {
-                let in0 = self.read_and_track(input0.into())?;
-                let in1 = self.read_and_track(input1.into())?;
-                let out_bool = in0.bvslt(&in1);
-                let out_bv = out_bool.ite(&BV::from_i64(1, 8), &BV::from_i64(0, 8));
-                self.write(&output.into(), out_bv)
+                let a = self.read_and_track(input0.into())?;
+                let b = self.read_and_track(input1.into())?;
+                self.write(
+                    &output.into(),
+                    bool_to_bv(&a.bvslt(&b), output.size() as u32 * 8),
+                )
             }
             PcodeOperation::IntSignedLessEqual {
                 input0,
                 input1,
                 output,
             } => {
-                let in0 = self.read_and_track(input0.into())?;
-                let in1 = self.read_and_track(input1.into())?;
-                let out_bool = in0.bvsle(&in1);
-                let out_bv = out_bool.ite(&BV::from_i64(1, 8), &BV::from_i64(0, 8));
-                self.write(&output.into(), out_bv)
+                let a = self.read_and_track(input0.into())?;
+                let b = self.read_and_track(input1.into())?;
+                self.write(
+                    &output.into(),
+                    bool_to_bv(&a.bvsle(&b), output.size() as u32 * 8),
+                )
             }
             PcodeOperation::IntLess {
                 input0,
                 input1,
                 output,
             } => {
-                let in0 = self.read_and_track(input0.into())?;
-                let in1 = self.read_and_track(input1.into())?;
-                let out_bool = in0.bvult(&in1);
-                let out_bv = out_bool.ite(&BV::from_i64(1, 8), &BV::from_i64(0, 8));
-                self.write(&output.into(), out_bv)
+                let a = self.read_and_track(input0.into())?;
+                let b = self.read_and_track(input1.into())?;
+                self.write(
+                    &output.into(),
+                    bool_to_bv(&a.bvult(&b), output.size() as u32 * 8),
+                )
             }
             PcodeOperation::IntLessEqual {
                 input0,
                 input1,
                 output,
             } => {
-                let in0 = self.read_and_track(input0.into())?;
-                let in1 = self.read_and_track(input1.into())?;
-                let out_bool = in0.bvule(&in1);
-                let out_bv = out_bool.ite(&BV::from_i64(1, 8), &BV::from_i64(0, 8));
-                self.write(&output.into(), out_bv)
+                let a = self.read_and_track(input0.into())?;
+                let b = self.read_and_track(input1.into())?;
+                self.write(
+                    &output.into(),
+                    bool_to_bv(&a.bvule(&b), output.size() as u32 * 8),
+                )
             }
             PcodeOperation::IntEqual {
                 input0,
                 input1,
                 output,
             } => {
-                let in0 = self.read_and_track(input0.into())?;
-                let in1 = self.read_and_track(input1.into())?;
-                let outsize = output.size() as u32;
-                let out_bool = in0.eq(&in1);
-                let out_bv =
-                    out_bool.ite(&BV::from_i64(1, outsize * 8), &BV::from_i64(0, outsize * 8));
-                self.write(&output.into(), out_bv)
+                let a = self.read_and_track(input0.into())?;
+                let b = self.read_and_track(input1.into())?;
+                self.write(
+                    &output.into(),
+                    bool_to_bv(&a.eq(&b), output.size() as u32 * 8),
+                )
             }
             PcodeOperation::IntNotEqual {
                 input0,
                 input1,
                 output,
             } => {
-                let in0 = self.read_and_track(input0.into())?;
-                let in1 = self.read_and_track(input1.into())?;
-                let outsize = output.size() as u32;
-                let out_bool = in0.eq(&in1).not();
-                let out_bv =
-                    out_bool.ite(&BV::from_i64(1, outsize * 8), &BV::from_i64(0, outsize * 8));
-                self.write(&output.into(), out_bv)
+                let a = self.read_and_track(input0.into())?;
+                let b = self.read_and_track(input1.into())?;
+                self.write(
+                    &output.into(),
+                    bool_to_bv(&a.eq(&b).not(), output.size() as u32 * 8),
+                )
             }
             PcodeOperation::BoolAnd {
                 input0,
                 input1,
                 output,
             } => {
-                let i0 = self.read_and_track(input0.into())?;
-                let i1 = self.read_and_track(input1.into())?;
-                let result = i0.bvand(&i1).bvand(1);
-                self.write(&output.into(), result)
+                let a = self.read_and_track(input0.into())?;
+                let b = self.read_and_track(input1.into())?;
+                self.write(&output.into(), a.bvand(&b))
             }
             PcodeOperation::BoolNegate { input, output } => {
-                let val = self.read_and_track(input.into())?;
-                let negated = val.bvneg().bvand(1);
-                self.write(&output.into(), negated)
+                let a = self.read_and_track(input.into())?;
+                self.write(&output.into(), a.bvxor(BV::from_u64(1, a.get_size())))
             }
             PcodeOperation::BoolOr {
                 input0,
                 input1,
                 output,
             } => {
-                let i0 = self.read_and_track(input0.into())?;
-                let i1 = self.read_and_track(input1.into())?;
-                let result = (i0 | i1) & 1;
-                self.write(&output.into(), result)
+                let a = self.read_and_track(input0.into())?;
+                let b = self.read_and_track(input1.into())?;
+                self.write(&output.into(), a.bvor(&b))
             }
             PcodeOperation::BoolXor {
                 input0,
                 input1,
                 output,
             } => {
-                let i0 = self.read_and_track(input0.into())?;
-                let i1 = self.read_and_track(input1.into())?;
-                let result = i0.bvxor(&i1).bvand(1);
-                self.write(&output.into(), result)
+                let a = self.read_and_track(input0.into())?;
+                let b = self.read_and_track(input1.into())?;
+                self.write(&output.into(), a.bvxor(&b))
             }
             PcodeOperation::PopCount { input, output } => {
-                let size = output.size() as u32;
-                let in0 = self.read_and_track(input.into())?;
-                let mut outbv = BV::from_i64(0, output.size() as u32 * 8);
-                for i in 0..size * 8 {
-                    let extract = in0.extract(i, i);
-                    let extend = extract.zero_ext((size * 8) - 1);
-                    outbv = outbv.bvadd(&extend);
-                }
-
-                self.write(&output.into(), outbv)
+                let a = self.read_and_track(input.into())?;
+                self.write(&output.into(), popcount(&a, output.size() as u32 * 8))
+            }
+            PcodeOperation::Piece {
+                input0,
+                input1,
+                output,
+            } => {
+                let a = self.read_and_track(input0.into())?;
+                let b = self.read_and_track(input1.into())?;
+                self.write(&output.into(), a.concat(&b))
+            }
+            PcodeOperation::LzCount { input, output } => {
+                let a = self.read_and_track(input.into())?;
+                self.write(&output.into(), lzcount(&a, output.size() as u32 * 8))
             }
             PcodeOperation::Branch { input } => {
                 self.get_branch_builder()
@@ -609,22 +592,12 @@ pub(crate) trait TranslationContext: ModelingContext {
                 input1,
                 output,
             } => {
-                let bv0 = self.read_and_track(input0.into())?;
                 // sleigh asserts that input1 is a constant
-                let input_low_byte = input1.offset() as u32;
-                let input_size = (input0.size() as u32) - input_low_byte;
-                let output_size = output.size() as u32;
-                let size = min(input_size, output_size);
-                let input = bv0.extract((input_low_byte + size) * 8 - 1, input_low_byte * 8);
-                match size.cmp(&output_size) {
-                    Ordering::Less => {
-                        self.write(&output.into(), input.zero_ext((output_size - size) * 8))
-                    }
-                    Ordering::Greater => {
-                        self.write(&output.into(), input.extract(output_size * 8 - 1, 0))
-                    }
-                    Ordering::Equal => self.write(&output.into(), input),
-                }
+                let a = self.read_and_track(input0.into())?;
+                self.write(
+                    &output.into(),
+                    subpiece(&a, input1.offset() as u32, output.size() as u32),
+                )
             }
             PcodeOperation::CallOther { inputs, output, .. } => {
                 let mut hasher = DefaultHasher::new();

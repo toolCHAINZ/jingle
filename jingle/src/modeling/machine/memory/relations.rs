@@ -1,9 +1,10 @@
 use crate::JingleError;
+use crate::modeling::expression::{
+    ShiftKind, bool_to_bv, int_carry, int_sborrow, int_scarry, lzcount, popcount, shift, subpiece,
+};
 use crate::modeling::machine::memory::MemoryState;
 use jingle_sleigh::PcodeOperation;
 use jingle_sleigh::context::{ModelingBehavior, SideEffect};
-use std::cmp::{Ordering, min};
-use std::ops::{Add, Neg};
 use z3::ast::BV;
 
 impl MemoryState {
@@ -90,9 +91,8 @@ impl MemoryState {
                 final_state.write(output, or)?;
             }
             PcodeOperation::IntNegate { input, output } => {
-                let bv = self.read(input)?;
-                let neg = bv.neg();
-                final_state.write(output, neg)?;
+                let a = self.read(input)?;
+                final_state.write(output, a.bvnot())?;
             }
             PcodeOperation::IntMult {
                 input0,
@@ -149,236 +149,184 @@ impl MemoryState {
                 input1,
                 output,
             } => {
-                let bv1 = self.read(input0)?;
-                let mut bv2 = self.read(input1)?;
-                match bv1.get_size().cmp(&bv2.get_size()) {
-                    Ordering::Less => bv2 = bv2.extract(bv1.get_size() - 1, 0),
-                    Ordering::Greater => bv2 = bv2.zero_ext(bv1.get_size() - bv2.get_size()),
-                    _ => {}
-                }
-                let rshift = bv1.bvlshr(&bv2);
-                final_state.write(output, rshift)?;
+                let a = self.read(input0)?;
+                let b = self.read(input1)?;
+                final_state.write(output, shift(&a, &b, ShiftKind::LogicalRight))?;
             }
             PcodeOperation::IntSignedRightShift {
                 input0,
                 input1,
                 output,
             } => {
-                let bv1 = self.read(input0)?;
-                let mut bv2 = self.read(input1)?;
-                match bv1.get_size().cmp(&bv2.get_size()) {
-                    Ordering::Less => bv2 = bv2.extract(bv1.get_size() - 1, 0),
-                    Ordering::Greater => bv2 = bv2.zero_ext(bv1.get_size() - bv2.get_size()),
-                    _ => {}
-                }
-                let rshift = bv1.bvashr(&bv2);
-                final_state.write(output, rshift)?;
+                let a = self.read(input0)?;
+                let b = self.read(input1)?;
+                final_state.write(output, shift(&a, &b, ShiftKind::ArithmeticRight))?;
             }
             PcodeOperation::IntLeftShift {
                 input0,
                 input1,
                 output,
             } => {
-                let bv1 = self.read(input0)?;
-                let mut bv2 = self.read(input1)?;
-                match bv1.get_size().cmp(&bv2.get_size()) {
-                    Ordering::Less => bv2 = bv2.extract(bv1.get_size() - 1, 0),
-                    Ordering::Greater => bv2 = bv2.zero_ext(bv1.get_size() - bv2.get_size()),
-                    _ => {}
-                }
-                let lshift = bv1.bvshl(&bv2);
-                final_state.write(output, lshift)?;
+                let a = self.read(input0)?;
+                let b = self.read(input1)?;
+                final_state.write(output, shift(&a, &b, ShiftKind::Left))?;
             }
             PcodeOperation::IntCarry {
                 input0,
                 input1,
                 output,
             } => {
-                let in0 = self.read(input0)?;
-                let in1 = self.read(input1)?;
-                // bool arg seems to be for whether this check is signed
-                let carry_bool = in0.bvadd_no_overflow(&in1, false);
-                let out_bv = carry_bool.ite(&BV::from_i64(0, 8), &BV::from_i64(1, 8));
-                final_state.write(output, out_bv)?;
+                let a = self.read(input0)?;
+                let b = self.read(input1)?;
+                final_state.write(
+                    output,
+                    bool_to_bv(&int_carry(&a, &b), output.size() as u32 * 8),
+                )?;
             }
             PcodeOperation::IntSignedCarry {
                 input0,
                 input1,
                 output,
             } => {
-                let in0 = self.read(input0)?;
-                let in1 = self.read(input1)?;
-                // bool arg seems to be for whether this check is signed
-                let carry_bool = in0.bvadd_no_overflow(&in1, true);
-                let out_bv = carry_bool.ite(&BV::from_i64(0, 8), &BV::from_i64(1, 8));
-                final_state.write(output, out_bv)?;
+                let a = self.read(input0)?;
+                let b = self.read(input1)?;
+                final_state.write(
+                    output,
+                    bool_to_bv(&int_scarry(&a, &b), output.size() as u32 * 8),
+                )?;
             }
             PcodeOperation::IntSignedBorrow {
                 input0,
                 input1,
                 output,
             } => {
-                let in0 = self.read(input0)?;
-                let in1 = self.read(input1)?;
-                // bool arg seems to be for whether this check is signed
-                // todo: need to do some experimentation as to what the intended
-                // meaning of "overflow" is in sleigh vs what it means in z3
-                let borrow_bool = in0.bvsub_no_underflow(&in1, true);
-                let out_bv = borrow_bool.ite(&BV::from_i64(0, 8), &BV::from_i64(1, 8));
-                final_state.write(output, out_bv)?;
+                let a = self.read(input0)?;
+                let b = self.read(input1)?;
+                final_state.write(
+                    output,
+                    bool_to_bv(&int_sborrow(&a, &b), output.size() as u32 * 8),
+                )?;
             }
             PcodeOperation::Int2Comp { input, output } => {
-                let in0 = self.read(input)?;
-                let flipped = in0.bvneg().add(BV::from_u64(1, in0.get_size()));
-                final_state.write(output, flipped)?;
+                let a = self.read(input)?;
+                final_state.write(output, a.bvneg())?;
             }
             PcodeOperation::IntSignedLess {
                 input0,
                 input1,
                 output,
             } => {
-                let in0 = self.read(input0)?;
-                let in1 = self.read(input1)?;
-                // bool arg seems to be for whether this check is signed
-                let out_bool = in0.bvslt(&in1);
-                let out_bv = out_bool.ite(&BV::from_i64(1, 8), &BV::from_i64(0, 8));
-                final_state.write(output, out_bv)?;
+                let a = self.read(input0)?;
+                let b = self.read(input1)?;
+                final_state.write(output, bool_to_bv(&a.bvslt(&b), output.size() as u32 * 8))?;
             }
             PcodeOperation::IntSignedLessEqual {
                 input0,
                 input1,
                 output,
             } => {
-                let in0 = self.read(input0)?;
-                let in1 = self.read(input1)?;
-                // bool arg seems to be for whether this check is signed
-                let out_bool = in0.bvsle(&in1);
-                let out_bv = out_bool.ite(&BV::from_i64(1, 8), &BV::from_i64(0, 8));
-                final_state.write(output, out_bv)?;
+                let a = self.read(input0)?;
+                let b = self.read(input1)?;
+                final_state.write(output, bool_to_bv(&a.bvsle(&b), output.size() as u32 * 8))?;
             }
             PcodeOperation::IntLess {
                 input0,
                 input1,
                 output,
             } => {
-                let in0 = self.read(input0)?;
-                let in1 = self.read(input1)?;
-                // bool arg seems to be for whether this check is signed
-                let out_bool = in0.bvult(&in1);
-                let out_bv = out_bool.ite(&BV::from_i64(1, 8), &BV::from_i64(0, 8));
-                final_state.write(output, out_bv)?;
+                let a = self.read(input0)?;
+                let b = self.read(input1)?;
+                final_state.write(output, bool_to_bv(&a.bvult(&b), output.size() as u32 * 8))?;
             }
             PcodeOperation::IntLessEqual {
                 input0,
                 input1,
                 output,
             } => {
-                let in0 = self.read(input0)?;
-                let in1 = self.read(input1)?;
-                // bool arg seems to be for whether this check is signed
-                let out_bool = in0.bvule(&in1);
-                let out_bv = out_bool.ite(&BV::from_i64(1, 8), &BV::from_i64(0, 8));
-                final_state.write(output, out_bv)?;
+                let a = self.read(input0)?;
+                let b = self.read(input1)?;
+                final_state.write(output, bool_to_bv(&a.bvule(&b), output.size() as u32 * 8))?;
             }
             PcodeOperation::IntEqual {
                 input0,
                 input1,
                 output,
             } => {
-                let in0 = self.read(input0)?;
-                let in1 = self.read(input1)?;
-                // bool arg seems to be for whether this check is signed
-                let outsize = output.size() as u32;
-                let out_bool = in0.eq(&in1);
-                let out_bv =
-                    out_bool.ite(&BV::from_i64(1, outsize * 8), &BV::from_i64(0, outsize * 8));
-                final_state.write(output, out_bv)?;
+                let a = self.read(input0)?;
+                let b = self.read(input1)?;
+                final_state.write(output, bool_to_bv(&a.eq(&b), output.size() as u32 * 8))?;
             }
             PcodeOperation::IntNotEqual {
                 input0,
                 input1,
                 output,
             } => {
-                let in0 = self.read(input0)?;
-                let in1 = self.read(input1)?;
-                // bool arg seems to be for whether this check is signed
-                let outsize = output.size() as u32;
-                let out_bool = in0.eq(&in1).not();
-                let out_bv =
-                    out_bool.ite(&BV::from_i64(1, outsize * 8), &BV::from_i64(0, outsize * 8));
-                final_state.write(output, out_bv)?;
+                let a = self.read(input0)?;
+                let b = self.read(input1)?;
+                final_state.write(
+                    output,
+                    bool_to_bv(&a.eq(&b).not(), output.size() as u32 * 8),
+                )?;
             }
             PcodeOperation::BoolAnd {
                 input0,
                 input1,
                 output,
             } => {
-                let in0 = self.read(input0)?;
-                let in1 = self.read(input1)?;
-                // bool arg seems to be for whether this check is signed
-                let result = in0.bvand(&in1).bvand(1);
-                final_state.write(output, result)?;
+                let a = self.read(input0)?;
+                let b = self.read(input1)?;
+                final_state.write(output, a.bvand(&b))?;
             }
             PcodeOperation::BoolNegate { input, output } => {
-                let val = self.read(input)?;
-                let negated = val.bvneg().bvand(1);
-                final_state.write(output, negated)?;
+                let a = self.read(input)?;
+                final_state.write(output, a.bvxor(BV::from_u64(1, a.get_size())))?;
             }
             PcodeOperation::BoolOr {
                 input0,
                 input1,
                 output,
             } => {
-                let i0 = self.read(input0)?;
-                let i1 = self.read(input1)?;
-                // bool arg seems to be for whether this check is signed
-                let result = i0.bvor(&i1).bvand(1);
-                final_state.write(output, result)?;
+                let a = self.read(input0)?;
+                let b = self.read(input1)?;
+                final_state.write(output, a.bvor(&b))?;
             }
             PcodeOperation::BoolXor {
                 input0,
                 input1,
                 output,
             } => {
-                let i0 = self.read(input0)?;
-                let i1 = self.read(input1)?;
-                // bool arg seems to be for whether this check is signed
-                let result = i0.bvxor(&i1).bvand(1);
-                final_state.write(output, result)?;
+                let a = self.read(input0)?;
+                let b = self.read(input1)?;
+                final_state.write(output, a.bvxor(&b))?;
             }
             PcodeOperation::PopCount { input, output } => {
-                let size = output.size() as u32;
-                let in0 = self.read(input)?;
-                let mut outbv = BV::from_i64(0, output.size() as u32 * 8);
-                for i in 0..size * 8 {
-                    let extract = in0.extract(i, i);
-                    let extend = extract.zero_ext((size * 8) - 1);
-                    outbv = outbv.bvadd(&extend);
-                }
-
-                final_state.write(output, outbv)?;
+                let a = self.read(input)?;
+                final_state.write(output, popcount(&a, output.size() as u32 * 8))?;
+            }
+            PcodeOperation::Piece {
+                input0,
+                input1,
+                output,
+            } => {
+                let a = self.read(input0)?;
+                let b = self.read(input1)?;
+                final_state.write(output, a.concat(&b))?;
+            }
+            PcodeOperation::LzCount { input, output } => {
+                let a = self.read(input)?;
+                final_state.write(output, lzcount(&a, output.size() as u32 * 8))?;
             }
             PcodeOperation::SubPiece {
                 input0,
                 input1,
                 output,
             } => {
-                let bv0 = self.read(input0)?;
                 // sleigh asserts that input1 is a constant
-                let input_low_byte = input1.offset() as u32;
-                let input_size = (input0.size() as u32) - input_low_byte;
-                let output_size = output.size() as u32;
-                let size = min(input_size, output_size);
-                let input = bv0.extract((input_low_byte + size) * 8 - 1, input_low_byte * 8);
-                match size.cmp(&output_size) {
-                    Ordering::Less => {
-                        final_state.write(output, input.zero_ext((output_size - size) * 8))?
-                    }
-                    Ordering::Greater => {
-                        final_state.write(output, input.extract(output_size * 8 - 1, 0))?
-                    }
-                    Ordering::Equal => final_state.write(output, input)?,
-                };
+                let a = self.read(input0)?;
+                final_state.write(
+                    output,
+                    subpiece(&a, input1.offset() as u32, output.size() as u32),
+                )?;
             }
             PcodeOperation::CallOther { call_info, .. } => {
                 if let Some(call_info) = call_info {
