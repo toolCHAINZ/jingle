@@ -1,7 +1,8 @@
 use crate::error::JingleError;
 
 use crate::modeling::expression::{
-    ShiftKind, bool_to_bv, int_carry, int_sborrow, int_scarry, lzcount, popcount, shift, subpiece,
+    ShiftKind, bool_to_bv, int_carry, int_notequal, int_sborrow, int_scarry, lzcount, popcount,
+    shift, subpiece,
 };
 use crate::varnode::ResolvedVarnode::{Direct, Indirect};
 use crate::varnode::{ResolvedIndirectVarNode, ResolvedVarnode};
@@ -509,7 +510,7 @@ pub(crate) trait TranslationContext: ModelingContext {
                 let b = self.read_and_track(input1.into())?;
                 self.write(
                     &output.into(),
-                    bool_to_bv(&a.eq(&b).not(), output.size() as u32 * 8),
+                    bool_to_bv(&int_notequal(&a, &b), output.size() as u32 * 8),
                 )
             }
             PcodeOperation::BoolAnd {

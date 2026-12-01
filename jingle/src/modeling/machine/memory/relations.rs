@@ -1,6 +1,7 @@
 use crate::JingleError;
 use crate::modeling::expression::{
-    ShiftKind, bool_to_bv, int_carry, int_sborrow, int_scarry, lzcount, popcount, shift, subpiece,
+    ShiftKind, bool_to_bv, int_carry, int_notequal, int_sborrow, int_scarry, lzcount, popcount,
+    shift, subpiece,
 };
 use crate::modeling::machine::memory::MemoryState;
 use jingle_sleigh::PcodeOperation;
@@ -265,7 +266,7 @@ impl MemoryState {
                 let b = self.read(input1)?;
                 final_state.write(
                     output,
-                    bool_to_bv(&a.eq(&b).not(), output.size() as u32 * 8),
+                    bool_to_bv(&int_notequal(&a, &b), output.size() as u32 * 8),
                 )?;
             }
             PcodeOperation::BoolAnd {

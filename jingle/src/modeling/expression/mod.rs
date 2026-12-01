@@ -1,6 +1,6 @@
 use jingle_sleigh::PcodeOperation;
 use std::cmp::{Ordering, max, min};
-use z3::ast::{BV, Bool};
+use z3::ast::{Ast, BV, Bool};
 
 /// Encodes a p-code Boolean as a bit-vector of `bits` bits: `1` if `b` holds, `0` otherwise.
 pub(crate) fn bool_to_bv(b: &Bool, bits: u32) -> BV {
@@ -34,6 +34,11 @@ pub(crate) fn shift(a: &BV, b: &BV, kind: ShiftKind) -> BV {
         ShiftKind::ArithmeticRight => a.sign_ext(m - w).bvashr(&b),
     };
     res.extract(w - 1, 0)
+}
+
+/// `INT_NOTEQUAL`: true iff `a` and `b` differ, as SMT-LIB `(distinct a b)`.
+pub(crate) fn int_notequal(a: &BV, b: &BV) -> Bool {
+    BV::distinct(&[a, b])
 }
 
 /// `INT_CARRY`: true iff the unsigned sum of `a` and `b` overflows.
@@ -182,7 +187,7 @@ pub fn apply_to_bvs<I: Iterator<Item = BV>>(op: &PcodeOperation, args: I) -> Opt
             Some(bool_to_bv(&arg(0)?.eq(arg(1)?), output.size() as u32 * 8))
         }
         PcodeOperation::IntNotEqual { output, .. } => Some(bool_to_bv(
-            &arg(0)?.eq(arg(1)?).not(),
+            &int_notequal(arg(0)?, arg(1)?),
             output.size() as u32 * 8,
         )),
         // p-code Booleans are always 0 or 1, so the bitwise operators suffice.
@@ -285,6 +290,8 @@ mod tests {
     #[test]
     fn carry() {
         assert!(holds(int_carry(&bv(0xff, 8), &bv(1, 8))));
+        assert!(holds(int_notequal(&bv(1, 8), &bv(2, 8))));
+        assert!(!holds(int_notequal(&bv(3, 8), &bv(3, 8))));
         assert!(!holds(int_carry(&bv(0xfe, 8), &bv(1, 8))));
     }
 
