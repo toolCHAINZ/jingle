@@ -22,7 +22,7 @@ required-features = ["bin"]
 
 [dependencies]
 jingle_sleigh = { path = "../jingle_sleigh", version = "0.6" }
-z3 = { version = "0.23.0" }
+z3 = { version = "0.25.0" }
 z3-sys = { version = "0.14.2", optional = true }
 thiserror = "2.0.21"
 serde = { version = "1.0.229", features = ["derive", "rc"] }
