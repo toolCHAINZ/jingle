@@ -857,7 +857,7 @@ impl TryFrom<RawPcodeOp> for PcodeOperation {
                 position: value.inputs[2].offset as u8,
                 size: value.inputs[3].offset as u8,
             },
-            OpCode::CPUI_EXTRACT => Extract {
+            OpCode::CPUI_ZPULL => Extract {
                 output: VarNode::from(value.output),
                 input0: VarNode::from(&value.inputs[0]),
                 position: value.inputs[1].offset as u8,
@@ -946,7 +946,7 @@ impl From<&PcodeOperation> for OpCode {
             CPoolRef { .. } => OpCode::CPUI_CPOOLREF,
             New { .. } => OpCode::CPUI_NEW,
             Insert { .. } => OpCode::CPUI_INSERT,
-            Extract { .. } => OpCode::CPUI_EXTRACT,
+            Extract { .. } => OpCode::CPUI_ZPULL,
             PopCount { .. } => OpCode::CPUI_POPCOUNT,
             LzCount { .. } => OpCode::CPUI_LZCOUNT,
         }
