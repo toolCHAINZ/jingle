@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.40](https://github.com/toolCHAINZ/jingle/compare/jingle-v0.6.39...jingle-v0.6.40) - 2026-12-01
+
+### Fixed
+
+- several bugs in smt modeling ([#308](https://github.com/toolCHAINZ/jingle/pull/308))
+
+### Other
+
+- bump z3 ([#311](https://github.com/toolCHAINZ/jingle/pull/311))
+
 ## [0.6.39](https://github.com/toolCHAINZ/jingle/compare/jingle-v0.6.38...jingle-v0.6.39) - 2026-11-19
 
 ### Other

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0](https://github.com/toolCHAINZ/jingle/compare/jingle_sleigh-v0.6.0...jingle_sleigh-v0.7.0) - 2026-12-01
+
+### Other
+
+- bump sleigh to ghidra 12.2 ([#309](https://github.com/toolCHAINZ/jingle/pull/309))
+
 ## [0.6.0](https://github.com/toolCHAINZ/jingle/compare/jingle_sleigh-v0.5.13...jingle_sleigh-v0.6.0) - 2026-11-19
 
 ### Fixed
