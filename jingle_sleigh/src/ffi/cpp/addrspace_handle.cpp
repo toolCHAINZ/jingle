@@ -108,7 +108,9 @@ bool AddrSpaceHandle::hasNearPointers(void) const {
 }
 
 std::shared_ptr<AddrSpaceManagerHandle> AddrSpaceHandle::getManager() const {
-    return std::shared_ptr<AddrSpaceManagerHandle>(new AddrSpaceManagerHandle(handle->getManager()));
+    // AddrSpace::getManager() was removed upstream (Ghidra 12.2). Translate derives from
+    // AddrSpaceManager, and for SLEIGH the space's manager and translator are the same object.
+    return std::shared_ptr<AddrSpaceManagerHandle>(new AddrSpaceManagerHandle(handle->getTrans()));
 }
 
 
