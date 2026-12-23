@@ -387,6 +387,19 @@ impl SleighContextBuilder {
         };
         context.set_calling_convention_info(cc_info);
 
+        // Published only once the arch info is complete.
+        if let Some(old) = context.arch_info().replace_global()
+            && old.language_id() != id
+        {
+            event!(
+                Level::WARN,
+                "Architecture used for display changed from {} to {id}; use \
+                 `SleighArchInfo::display` or `SleighArchInfo::scope` to print values from \
+                 multiple architectures",
+                old.language_id()
+            );
+        }
+
         Ok(context)
     }
     pub fn load_folder<T: AsRef<Path>>(path: T) -> Result<Self, JingleSleighError> {

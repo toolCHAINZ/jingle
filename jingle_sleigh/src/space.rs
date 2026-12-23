@@ -4,9 +4,11 @@ use crate::space::SleighEndianness::{Big, Little};
 use crate::varnode::VarNode;
 use cxx::SharedPtr;
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::fmt::Display;
 use std::hash::Hash;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 /// What program-analysis library wouldn't be complete without an enum
 /// for endianness?
@@ -136,6 +138,37 @@ pub struct SleighArchInfo {
     pub(crate) info: Arc<SleighArchInfoInner>,
 }
 
+/// The architecture used by `Display` implementations to resolve register and space names.
+static GLOBAL_ARCH_INFO: RwLock<Option<SleighArchInfo>> = RwLock::new(None);
+
+thread_local! {
+    /// Overrides [`GLOBAL_ARCH_INFO`] on this thread; see [`SleighArchInfo::scope`].
+    static SCOPED_ARCH_INFO: RefCell<Option<SleighArchInfo>> = const { RefCell::new(None) };
+}
+
+/// Restores the previous scoped arch info on drop, so scopes nest and survive unwinding.
+struct ScopeGuard(Option<SleighArchInfo>);
+
+impl Drop for ScopeGuard {
+    fn drop(&mut self) {
+        SCOPED_ARCH_INFO.set(self.0.take());
+    }
+}
+
+/// A value bound to the architecture it should be printed with.
+/// Created by [`SleighArchInfo::display`].
+#[derive(Clone, Copy)]
+pub struct ArchDisplay<'a, T: ?Sized> {
+    info: &'a SleighArchInfo,
+    inner: &'a T,
+}
+
+impl<T: Display + ?Sized> Display for ArchDisplay<'_, T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.info.scope(|| self.inner.fmt(f))
+    }
+}
+
 impl AsRef<SleighArchInfo> for SleighArchInfo {
     fn as_ref(&self) -> &SleighArchInfo {
         self
@@ -179,6 +212,70 @@ impl SleighArchInfo {
                 stack_pointer: None,
                 program_counter: None,
             }),
+        }
+    }
+
+    /// Make this the process-wide architecture used by [`Display`](std::fmt::Display)
+    /// implementations (e.g. for [`VarNode`] and [`PcodeOperation`](crate::PcodeOperation))
+    /// to render register and space names.
+    ///
+    /// Building a [`SleighContext`](crate::context::SleighContext) calls this automatically, so
+    /// the most recently built context wins. It only needs to be called directly when a
+    /// [`SleighArchInfo`] is obtained without building a context (e.g. by deserializing one).
+    ///
+    /// Applications working with several architectures at once should prefer
+    /// [`display`](Self::display) or [`scope`](Self::scope), which don't affect other threads.
+    ///
+    /// This only affects how things are printed; analysis and modeling never consult it.
+    pub fn set_global(&self) {
+        self.replace_global();
+    }
+
+    /// [`set_global`](Self::set_global), returning the arch info that was replaced
+    pub(crate) fn replace_global(&self) -> Option<Self> {
+        GLOBAL_ARCH_INFO
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .replace(self.clone())
+    }
+
+    /// The process-wide architecture, if one has been set, ignoring any enclosing
+    /// [`scope`](Self::scope). See [`set_global`](Self::set_global).
+    pub fn global() -> Option<Self> {
+        // Hand out a clone rather than a guard: `Display` impls nest, and recursively
+        // acquiring a read lock can deadlock if a writer is waiting.
+        GLOBAL_ARCH_INFO
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The architecture that [`Display`](std::fmt::Display) implementations use right now: that of
+    /// the innermost enclosing [`scope`](Self::scope) on this thread, or else the
+    /// [`global`](Self::global) one.
+    pub fn current() -> Option<Self> {
+        SCOPED_ARCH_INFO
+            .with_borrow(|scoped| scoped.clone())
+            .or_else(Self::global)
+    }
+
+    /// Run `f` with this architecture used for display, taking precedence over the
+    /// [`global`](Self::set_global) one. Scopes can be nested.
+    ///
+    /// Only formatting that happens on this thread while `f` runs is affected: threads spawned
+    /// by `f` don't inherit the scope, and an unformatted value returned from `f` prints
+    /// with whatever architecture is current when it is eventually formatted.
+    pub fn scope<R>(&self, f: impl FnOnce() -> R) -> R {
+        let _guard = ScopeGuard(SCOPED_ARCH_INFO.replace(Some(self.clone())));
+        f()
+    }
+
+    /// Print `value` with this architecture, regardless of the current one:
+    /// `println!("{} -> {}", x86.display(&a), mips.display(&b))`
+    pub fn display<'a, T: Display + ?Sized>(&'a self, value: &'a T) -> ArchDisplay<'a, T> {
+        ArchDisplay {
+            info: self,
+            inner: value,
         }
     }
 

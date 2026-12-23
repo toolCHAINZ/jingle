@@ -3,7 +3,6 @@
 //! test-cases and is subject to change.
 use crate::analysis::cfg::{CfgNode, PcodeCfg};
 use crate::analysis::dominators::{DominatorTree, PostDominatorTree};
-use jingle_sleigh::{JingleDisplay, SleighArchInfo};
 use std::collections::HashSet;
 use std::fmt;
 
@@ -91,46 +90,6 @@ fn fmt_indent<N: fmt::Display>(
 impl<N: fmt::Display> fmt::Display for StructuredCfg<N> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt_indent(self, f, 0)
-    }
-}
-
-fn fmt_jingle_indent<N: JingleDisplay>(
-    cfg: &StructuredCfg<N>,
-    f: &mut fmt::Formatter<'_>,
-    ctx: &SleighArchInfo,
-    depth: usize,
-) -> fmt::Result {
-    let pad = "  ".repeat(depth);
-    match cfg {
-        StructuredCfg::Block(n) => writeln!(f, "{pad}block({})", n.display(ctx)),
-        StructuredCfg::Sequence(items) => {
-            for item in items {
-                fmt_jingle_indent(item, f, ctx, depth)?;
-            }
-            Ok(())
-        }
-        StructuredCfg::IfElse {
-            header,
-            then_branch,
-            else_branch,
-        } => {
-            writeln!(f, "{pad}if {} {{", header.display(ctx))?;
-            fmt_jingle_indent(then_branch, f, ctx, depth + 1)?;
-            writeln!(f, "{pad}}} else {{")?;
-            fmt_jingle_indent(else_branch, f, ctx, depth + 1)?;
-            writeln!(f, "{pad}}}")
-        }
-        StructuredCfg::Loop { header, body } => {
-            writeln!(f, "{pad}loop {} {{", header.display(ctx))?;
-            fmt_jingle_indent(body, f, ctx, depth + 1)?;
-            writeln!(f, "{pad}}}")
-        }
-    }
-}
-
-impl<N: JingleDisplay> JingleDisplay for StructuredCfg<N> {
-    fn fmt_jingle(&self, f: &mut fmt::Formatter<'_>, ctx: &SleighArchInfo) -> fmt::Result {
-        fmt_jingle_indent(self, f, ctx, 0)
     }
 }
 

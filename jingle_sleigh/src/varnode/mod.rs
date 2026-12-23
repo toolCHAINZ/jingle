@@ -2,8 +2,8 @@ use crate::error::JingleSleighError;
 use std::borrow::Borrow;
 use std::ops::Add;
 
-use crate::SleighArchInfo;
 use crate::ffi::instruction::bridge::VarnodeInfoFFI;
+use crate::{SleighArchInfo, SpaceType};
 #[cfg(feature = "pyo3")]
 use pyo3::pyclass;
 #[cfg(feature = "pyo3")]
@@ -199,9 +199,24 @@ impl From<&VarNode> for Range<usize> {
     }
 }
 
+/// Uses the [current architecture](SleighArchInfo::current) to print register and space names.
+/// If none is set (or it has no such space), falls back to printing the raw space index.
 impl Display for VarNode {
     fn fmt(&self, f: &mut Formatter) -> std::fmt::Result {
-        write!(f, "{}[{}]:{}", self.space_index, self.offset, self.size)
+        if self.is_const() {
+            return write!(f, "{:#x}:{}", self.offset(), self.size());
+        }
+        let arch = SleighArchInfo::current();
+        if let Some(name) = arch.as_ref().and_then(|a| a.register_name(self)) {
+            return write!(f, "{name}");
+        }
+        match arch.as_ref().and_then(|a| a.get_space(self.space_index())) {
+            Some(space) if space._type == SpaceType::IPTR_INTERNAL => {
+                write!(f, "$U{:x}:{}", self.offset(), self.size())
+            }
+            Some(space) => write!(f, "[{}]{:#x}:{}", space.name, self.offset(), self.size()),
+            None => write!(f, "{}[{}]:{}", self.space_index, self.offset, self.size),
+        }
     }
 }
 
@@ -267,13 +282,22 @@ impl IndirectVarNode {
     }
 }
 
+/// Uses the [current architecture](SleighArchInfo::current) to print register and space names.
+/// If none is set (or it has no such space), falls back to printing the raw space index.
 impl Display for IndirectVarNode {
     fn fmt(&self, f: &mut Formatter) -> std::fmt::Result {
-        write!(
-            f,
-            "*{}[ {} ]:{}",
-            self.pointer_space_index, self.pointer_location, self.access_size_bytes
-        )
+        let arch = SleighArchInfo::current();
+        match arch
+            .as_ref()
+            .and_then(|a| a.get_space(self.pointer_space_index()))
+        {
+            Some(space) => write!(f, "{}({})", space.name, self.pointer_location),
+            None => write!(
+                f,
+                "*{}[ {} ]:{}",
+                self.pointer_space_index, self.pointer_location, self.access_size_bytes
+            ),
+        }
     }
 }
 

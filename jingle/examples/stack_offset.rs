@@ -10,7 +10,6 @@ use jingle::analysis::location::{BasicLocationAnalysis, CallBehavior};
 use jingle::analysis::pcode_store::PcodeStore;
 use jingle::analysis::pcode_store::{self, PcodeOpRef};
 use jingle::analysis::valuation::{MergeBehavior, ValuationAnalysis, ValuationState, Value};
-use jingle::display::JingleDisplay;
 use jingle::modeling::machine::cpu::concrete::ConcretePcodeAddress;
 use jingle_sleigh::VarNode;
 use jingle_sleigh::context::SleighContextBuilder;
@@ -96,7 +95,7 @@ fn main() {
     for loc in &locations {
         let offset_info = stack_offsets
             .get(loc)
-            .map(|value| format!("{}", value.display(loaded.arch_info())))
+            .map(|value| format!("{}", value))
             .unwrap_or_default();
 
         let val_count = direct_valuations
@@ -151,7 +150,7 @@ fn main() {
         let offset_info = leaf
             .concrete_location()
             .and_then(|a| stack_offsets.get(&a))
-            .map(|value| format!("{}", value.display(loaded.arch_info())))
+            .map(|value| format!("{}", value))
             .unwrap_or_default();
 
         println!("  {} {}", leaf_loc, offset_info);
@@ -166,30 +165,19 @@ fn main() {
                     println!("      (no written locations)");
                 } else {
                     for (vn, val) in state.written_locations().items() {
-                        println!(
-                            "      {} = {}",
-                            vn.display(loaded.arch_info()),
-                            val.display(loaded.arch_info())
-                        );
+                        println!("      {} = {}", vn, val);
                     }
                 }
             } else {
                 println!("    (no DirectValuationState recorded for this location)");
             }
         } else {
-            println!(
-                "    Computed loc: {}",
-                leaf.s1.inner().display(loaded.arch_info())
-            );
+            println!("    Computed loc: {}", leaf.s1.inner());
             println!("      Valuations:");
             for ele in leaf.s2.written_locations().items() {
-                println!(
-                    "        {} = {}",
-                    ele.0.display(loaded.arch_info()),
-                    ele.1.display(loaded.arch_info())
-                )
+                println!("        {} = {}", ele.0, ele.1)
             }
-            println!("{}", leaf.s2.display(loaded.arch_info()));
+            println!("{}", leaf.s2);
         }
     }
 

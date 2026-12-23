@@ -11,7 +11,6 @@ use crate::analysis::cpa::state::PcodeLocation;
 use crate::analysis::linkage::CfgLinkage;
 use crate::analysis::liveness::{LivenessAnalysis, LivenessState};
 use crate::analysis::pcode_store::PcodeStore;
-use crate::display::JingleDisplay;
 
 /// A CFG node decorated with the liveness state computed at that program point.
 ///
@@ -48,35 +47,22 @@ impl<N: CfgState + PartialOrd> PartialOrd for LivenessAnnotated<N> {
 
 impl<N: CfgState + Display> Display for LivenessAnnotated<N> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        Display::fmt(&self.node, f)
+        write!(f, "{}  live: [", self.node)?;
+        let mut live: Vec<VarNode> = self.live_in.live_varnodes().collect();
+        live.sort();
+        for (i, vn) in live.iter().enumerate() {
+            if i > 0 {
+                write!(f, ", ")?;
+            }
+            write!(f, "{vn}")?;
+        }
+        write!(f, "]")
     }
 }
 
 impl<N: CfgState> PcodeLocation for LivenessAnnotated<N> {
     fn location(&self) -> PcodeAddressLattice {
         self.node.location()
-    }
-}
-
-impl<N: CfgState + JingleDisplay> JingleDisplay for LivenessAnnotated<N> {
-    fn fmt_jingle(
-        &self,
-        f: &mut std::fmt::Formatter<'_>,
-        info: &SleighArchInfo,
-    ) -> std::fmt::Result {
-        self.node.fmt_jingle(f, info)?;
-        let mut live: Vec<VarNode> = self.live_in.live_varnodes().collect();
-        live.sort();
-        write!(f, "  live: [")?;
-        let mut first = true;
-        for vn in &live {
-            if !first {
-                write!(f, ", ")?;
-            }
-            vn.fmt_jingle(f, info)?;
-            first = false;
-        }
-        write!(f, "]")
     }
 }
 

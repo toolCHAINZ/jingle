@@ -7,7 +7,6 @@ use crate::analysis::cpa::state::{AbstractState, MergeOutcome, Successor};
 use crate::analysis::cpa::{ConfigurableProgramAnalysis, IntoState};
 use crate::analysis::valuation::simple::valuation::ValuationSet;
 use crate::analysis::varnode_map::VarNodeMap;
-use crate::display::JingleDisplay;
 use crate::modeling::machine::cpu::concrete::ConcretePcodeAddress;
 use crate::semantics::{PcodeValue, eval};
 use jingle_sleigh::{
@@ -17,7 +16,7 @@ use std::borrow::Borrow;
 use std::cmp::Ordering;
 use std::convert::Infallible;
 use std::fmt::{Display, Formatter, Result as FmtResult};
-use std::hash::{Hash, Hasher};
+use std::hash::Hash;
 
 use crate::analysis::valuation::simple::value::{Load, Value};
 use std::rc::Rc;
@@ -126,18 +125,7 @@ impl AsRef<SleighArchInfo> for ValuationState {
 
 impl Display for ValuationState {
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-        use std::collections::hash_map::DefaultHasher;
-        let mut hasher = DefaultHasher::new();
-        self.hash(&mut hasher);
-        let hash_value = hasher.finish();
-        write!(f, "Hash({:016x})", hash_value)
-    }
-}
-
-impl JingleDisplay for ValuationState {
-    fn fmt_jingle(&self, f: &mut Formatter<'_>, info: &SleighArchInfo) -> std::fmt::Result {
-        // Delegate display to the inner Valuation implementation to avoid duplication.
-        self.valuation.fmt_jingle(f, info)
+        Display::fmt(&self.valuation, f)
     }
 }
 

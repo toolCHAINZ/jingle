@@ -1,6 +1,7 @@
-use jingle_sleigh::VarNode;
+use jingle_sleigh::{SleighArchInfo, VarNode};
+use std::fmt::{Display, Formatter};
 use std::hash::Hash;
-use z3::ast::BV;
+use z3::ast::{Ast, BV};
 use z3::{Context, Translate};
 
 #[derive(Debug, Clone, Hash, Eq, PartialEq)]
@@ -28,6 +29,33 @@ unsafe impl Translate for ResolvedIndirectVarNode {
 pub enum ResolvedVarnode {
     Direct(VarNode),
     Indirect(ResolvedIndirectVarNode),
+}
+
+impl Display for ResolvedIndirectVarNode {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        let arch = SleighArchInfo::current();
+        let pointer = self.pointer.simplify();
+        match arch
+            .as_ref()
+            .and_then(|a| a.get_space(self.pointer_space_idx))
+        {
+            Some(space) => write!(f, "{}({pointer})", space.name),
+            None => write!(
+                f,
+                "*{}[ {pointer} ]:{}",
+                self.pointer_space_idx, self.access_size_bytes
+            ),
+        }
+    }
+}
+
+impl Display for ResolvedVarnode {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ResolvedVarnode::Direct(d) => Display::fmt(d, f),
+            ResolvedVarnode::Indirect(i) => Display::fmt(i, f),
+        }
+    }
 }
 
 impl From<VarNode> for ResolvedVarnode {

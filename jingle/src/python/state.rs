@@ -4,7 +4,6 @@ use crate::python::resolved_varnode::PythonResolvedVarNode;
 use crate::python::sleigh_context::PythonLoadedSleighContext;
 use crate::python::z3::ast::PythonAst;
 use crate::varnode::{ResolvedIndirectVarNode, ResolvedVarnode};
-use jingle_sleigh::JingleDisplay;
 use jingle_sleigh::{IndirectVarNode, SleighArchInfo, VarNode};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -64,8 +63,9 @@ impl PythonState {
             .ok_or(PyRuntimeError::new_err(format!(
                 "Invalid space name: {space}"
             )))?;
-        Ok(PythonResolvedVarNode::from(
-            ResolvedVarnode::from(vn).display(self.info()),
+        Ok(PythonResolvedVarNode::new(
+            ResolvedVarnode::from(vn),
+            self.info(),
         ))
     }
 
@@ -99,8 +99,9 @@ impl PythonState {
                 access_size_bytes,
                 pointer_space_idx: pointer_space_index,
             };
-            Ok(PythonResolvedVarNode::from(
-                ResolvedVarnode::Indirect(resolved).display(self.info()),
+            Ok(PythonResolvedVarNode::new(
+                ResolvedVarnode::Indirect(resolved),
+                self.info(),
             ))
         } else {
             Err(PyRuntimeError::new_err(
