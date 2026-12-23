@@ -1,4 +1,5 @@
-use jingle_sleigh::PcodeOperation;
+use crate::semantics::{PcodeValue, eval};
+use jingle_sleigh::{BinaryOp, PcodeOperation, UnaryOp};
 use std::cmp::{Ordering, max, min};
 use z3::ast::{Ast, BV, Bool};
 
@@ -106,6 +107,73 @@ pub(crate) fn subpiece(a: &BV, low_byte: u32, out_bytes: u32) -> BV {
     }
 }
 
+impl PcodeValue for BV {
+    fn unary(op: UnaryOp, a: &Self, out_size: usize) -> Option<Self> {
+        let out_bits = out_size as u32 * 8;
+        Some(match op {
+            UnaryOp::IntZExt => a.zero_ext(out_bits - a.get_size()),
+            UnaryOp::IntSExt => a.sign_ext(out_bits - a.get_size()),
+            UnaryOp::IntNegate => a.bvnot(),
+            UnaryOp::Int2Comp => a.bvneg(),
+            UnaryOp::BoolNegate => a.bvxor(BV::from_u64(1, a.get_size())),
+            UnaryOp::PopCount => popcount(a, out_bits),
+            UnaryOp::LzCount => lzcount(a, out_bits),
+            UnaryOp::FloatNaN
+            | UnaryOp::FloatNeg
+            | UnaryOp::FloatAbs
+            | UnaryOp::FloatSqrt
+            | UnaryOp::Int2Float
+            | UnaryOp::Float2Float
+            | UnaryOp::FloatTrunc
+            | UnaryOp::FloatCeil
+            | UnaryOp::FloatFloor
+            | UnaryOp::FloatRound => return None,
+        })
+    }
+
+    fn binary(op: BinaryOp, a: &Self, b: &Self, out_size: usize) -> Option<Self> {
+        let bool_out = |v: Bool| bool_to_bv(&v, out_size as u32 * 8);
+        Some(match op {
+            BinaryOp::IntAdd => a.bvadd(b),
+            BinaryOp::IntSub => a.bvsub(b),
+            BinaryOp::IntMult => a.bvmul(b),
+            BinaryOp::IntDiv => a.bvudiv(b),
+            BinaryOp::IntSignedDiv => a.bvsdiv(b),
+            BinaryOp::IntRem => a.bvurem(b),
+            BinaryOp::IntSignedRem => a.bvsrem(b),
+            // p-code Booleans are always 0 or 1, so the bitwise operators suffice.
+            BinaryOp::IntAnd | BinaryOp::BoolAnd => a.bvand(b),
+            BinaryOp::IntOr | BinaryOp::BoolOr => a.bvor(b),
+            BinaryOp::IntXor | BinaryOp::BoolXor => a.bvxor(b),
+            BinaryOp::IntLeftShift => shift(a, b, ShiftKind::Left),
+            BinaryOp::IntRightShift => shift(a, b, ShiftKind::LogicalRight),
+            BinaryOp::IntSignedRightShift => shift(a, b, ShiftKind::ArithmeticRight),
+            BinaryOp::IntCarry => bool_out(int_carry(a, b)),
+            BinaryOp::IntSignedCarry => bool_out(int_scarry(a, b)),
+            BinaryOp::IntSignedBorrow => bool_out(int_sborrow(a, b)),
+            BinaryOp::IntSignedLess => bool_out(a.bvslt(b)),
+            BinaryOp::IntSignedLessEqual => bool_out(a.bvsle(b)),
+            BinaryOp::IntLess => bool_out(a.bvult(b)),
+            BinaryOp::IntLessEqual => bool_out(a.bvule(b)),
+            BinaryOp::IntEqual => bool_out(a.eq(b)),
+            BinaryOp::IntNotEqual => bool_out(int_notequal(a, b)),
+            BinaryOp::Piece => a.concat(b),
+            BinaryOp::FloatEqual
+            | BinaryOp::FloatNotEqual
+            | BinaryOp::FloatLess
+            | BinaryOp::FloatLessEqual
+            | BinaryOp::FloatAdd
+            | BinaryOp::FloatDiv
+            | BinaryOp::FloatMult
+            | BinaryOp::FloatSub => return None,
+        })
+    }
+
+    fn subpiece(a: &Self, low_bytes: usize, out_size: usize) -> Option<Self> {
+        Some(subpiece(a, low_bytes as u32, out_size as u32))
+    }
+}
+
 /// Expresses the output (if one exists) of a pcode operation as a BV
 /// in terms of the provided input BVs.
 ///
@@ -113,113 +181,10 @@ pub(crate) fn subpiece(a: &BV, low_byte: u32, out_bytes: u32) -> BV {
 /// operator requires; any extra entries will be ignored and missing entries
 /// will cause this to yield `None`.
 ///
-/// Does not model Load or Store, only operations on direct data
-pub fn apply_to_bvs<I: Iterator<Item = BV>>(op: &PcodeOperation, args: I) -> Option<BV> {
-    let vals: Vec<BV> = args.collect();
-
-    // helper to get a ref to arg i
-    let arg = |i: usize| -> Option<&BV> { vals.get(i) };
-
-    match op {
-        PcodeOperation::Copy { .. } => arg(0).cloned(),
-        PcodeOperation::IntZExt { input, output } => {
-            arg(0).map(|v| v.zero_ext(((output.size() - input.size()) as u32) * 8))
-        }
-        PcodeOperation::IntSExt { input, output } => {
-            arg(0).map(|v| v.sign_ext(((output.size() - input.size()) as u32) * 8))
-        }
-        PcodeOperation::Store { .. } => {
-            // store has no BV output
-            None
-        }
-        PcodeOperation::Load { .. } => {
-            // Not modeled
-            None
-        }
-        PcodeOperation::IntAdd { .. } => Some(arg(0)?.bvadd(arg(1)?)),
-        PcodeOperation::IntSub { .. } => Some(arg(0)?.bvsub(arg(1)?)),
-        PcodeOperation::IntAnd { .. } => Some(arg(0)?.bvand(arg(1)?)),
-        PcodeOperation::IntXor { .. } => Some(arg(0)?.bvxor(arg(1)?)),
-        PcodeOperation::IntOr { .. } => Some(arg(0)?.bvor(arg(1)?)),
-        PcodeOperation::IntNegate { .. } => Some(arg(0)?.bvnot()),
-        PcodeOperation::Int2Comp { .. } => Some(arg(0)?.bvneg()),
-        PcodeOperation::IntMult { .. } => Some(arg(0)?.bvmul(arg(1)?)),
-        PcodeOperation::IntDiv { .. } => Some(arg(0)?.bvudiv(arg(1)?)),
-        PcodeOperation::IntSignedDiv { .. } => Some(arg(0)?.bvsdiv(arg(1)?)),
-        PcodeOperation::IntRem { .. } => Some(arg(0)?.bvurem(arg(1)?)),
-        PcodeOperation::IntSignedRem { .. } => Some(arg(0)?.bvsrem(arg(1)?)),
-        PcodeOperation::IntLeftShift { .. } => Some(shift(arg(0)?, arg(1)?, ShiftKind::Left)),
-        PcodeOperation::IntRightShift { .. } => {
-            Some(shift(arg(0)?, arg(1)?, ShiftKind::LogicalRight))
-        }
-        PcodeOperation::IntSignedRightShift { .. } => {
-            Some(shift(arg(0)?, arg(1)?, ShiftKind::ArithmeticRight))
-        }
-        PcodeOperation::IntCarry { output, .. } => Some(bool_to_bv(
-            &int_carry(arg(0)?, arg(1)?),
-            output.size() as u32 * 8,
-        )),
-        PcodeOperation::IntSignedCarry { output, .. } => Some(bool_to_bv(
-            &int_scarry(arg(0)?, arg(1)?),
-            output.size() as u32 * 8,
-        )),
-        PcodeOperation::IntSignedBorrow { output, .. } => Some(bool_to_bv(
-            &int_sborrow(arg(0)?, arg(1)?),
-            output.size() as u32 * 8,
-        )),
-        PcodeOperation::IntSignedLess { output, .. } => Some(bool_to_bv(
-            &arg(0)?.bvslt(arg(1)?),
-            output.size() as u32 * 8,
-        )),
-        PcodeOperation::IntSignedLessEqual { output, .. } => Some(bool_to_bv(
-            &arg(0)?.bvsle(arg(1)?),
-            output.size() as u32 * 8,
-        )),
-        PcodeOperation::IntLess { output, .. } => Some(bool_to_bv(
-            &arg(0)?.bvult(arg(1)?),
-            output.size() as u32 * 8,
-        )),
-        PcodeOperation::IntLessEqual { output, .. } => Some(bool_to_bv(
-            &arg(0)?.bvule(arg(1)?),
-            output.size() as u32 * 8,
-        )),
-        PcodeOperation::IntEqual { output, .. } => {
-            Some(bool_to_bv(&arg(0)?.eq(arg(1)?), output.size() as u32 * 8))
-        }
-        PcodeOperation::IntNotEqual { output, .. } => Some(bool_to_bv(
-            &int_notequal(arg(0)?, arg(1)?),
-            output.size() as u32 * 8,
-        )),
-        // p-code Booleans are always 0 or 1, so the bitwise operators suffice.
-        PcodeOperation::BoolAnd { .. } => Some(arg(0)?.bvand(arg(1)?)),
-        PcodeOperation::BoolOr { .. } => Some(arg(0)?.bvor(arg(1)?)),
-        PcodeOperation::BoolXor { .. } => Some(arg(0)?.bvxor(arg(1)?)),
-        PcodeOperation::BoolNegate { .. } => {
-            let a = arg(0)?;
-            Some(a.bvxor(BV::from_u64(1, a.get_size())))
-        }
-        PcodeOperation::PopCount { output, .. } => {
-            Some(popcount(arg(0)?, output.size() as u32 * 8))
-        }
-        PcodeOperation::LzCount { output, .. } => Some(lzcount(arg(0)?, output.size() as u32 * 8)),
-        PcodeOperation::Piece { .. } => Some(arg(0)?.concat(arg(1)?)),
-        PcodeOperation::SubPiece { input1, output, .. } => Some(subpiece(
-            arg(0)?,
-            input1.offset() as u32,
-            output.size() as u32,
-        )),
-        PcodeOperation::CallOther { .. } => None,
-
-        PcodeOperation::Call { .. } => None,
-        // control-flow and memory-indirect operations don't have a single BV result
-        PcodeOperation::Branch { .. }
-        | PcodeOperation::CBranch { .. }
-        | PcodeOperation::BranchInd { .. }
-        | PcodeOperation::CallInd { .. }
-        | PcodeOperation::Return { .. } => None,
-        // default: unmodeled -> no BV expression
-        _ => None,
-    }
+/// Does not model Load or Store, only operations on direct data. This is [`eval`] with the
+/// operands supplied positionally instead of looked up by varnode.
+pub fn apply_to_bvs<I: Iterator<Item = BV>>(op: &PcodeOperation, mut args: I) -> Option<BV> {
+    eval(op, |_| args.next().ok_or(())).ok().flatten()
 }
 
 #[cfg(test)]

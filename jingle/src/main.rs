@@ -2,14 +2,14 @@ use anyhow::Context;
 use clap::{Parser, Subcommand};
 use hex::decode;
 use jingle::display::JingleDisplay;
-use jingle::modeling::{ModeledBlock, ModelingContext, State};
+use jingle::modeling::machine::memory::MemoryState;
+use jingle_sleigh::Instruction;
 use jingle_sleigh::context::SleighContextBuilder;
 use jingle_sleigh::context::loaded::LoadedSleighContext;
-use jingle_sleigh::{Disassembly, Instruction, PcodeOperation, VarNode};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use z3::Solver;
-use z3::ast::Ast;
+use z3::ast::{Ast, Bool};
 
 #[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct JingleConfig {
@@ -163,26 +163,16 @@ fn lift(config: &JingleConfig, architecture: String, hex_bytes: String) -> anyho
 
 fn model(config: &JingleConfig, architecture: String, hex_bytes: String) -> anyhow::Result<()> {
     let solver = Solver::new();
-    let (sleigh, mut instrs) = get_instructions(config, architecture, hex_bytes)?;
-    // todo: this is a disgusting hack to let us read a modeled block without requiring the user
-    // to enter a block-terminating instruction. Everything with reading blocks needs to be reworked
-    // at some point. For now, this lets me not break anything else relying on this behavior while
-    // still getting this to work.
-    instrs.push(Instruction {
-        address: 0,
-        disassembly: Disassembly {
-            args: "".to_string(),
-            mnemonic: "".to_string(),
-        },
-        ops: vec![PcodeOperation::Branch {
-            input: VarNode::new(0, 1, 1),
-        }],
-        length: 1,
-    });
-
-    let block = ModeledBlock::read(sleigh.arch_info(), instrs.into_iter())?;
-    let final_state = State::new(sleigh.arch_info());
-    solver.assert(final_state._eq(block.get_final_state())?.simplify());
+    let (sleigh, instrs) = get_instructions(config, architecture, hex_bytes)?;
+    let mut state = MemoryState::fresh(sleigh.arch_info());
+    for op in instrs.iter().flat_map(|i| &i.ops) {
+        state = state.apply(op)?;
+    }
+    let final_state = MemoryState::fresh(sleigh.arch_info());
+    // The contents of internal spaces don't outlive an instruction, so leave them unconstrained
+    // by treating the two states as belonging to different machine instructions
+    let same_instruction = Bool::from_bool(false);
+    solver.assert(final_state._eq(&state, &same_instruction).simplify());
     println!("{}", solver.to_smt2());
     Ok(())
 }

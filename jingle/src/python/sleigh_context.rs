@@ -1,7 +1,4 @@
 use crate::python::instruction::PythonInstruction;
-use crate::python::modeled_block::PythonModeledBlock;
-use crate::python::modeled_instruction::PythonModeledInstruction;
-use jingle_sleigh::JingleSleighError::InstructionDecode;
 use jingle_sleigh::SleighArchInfo;
 use jingle_sleigh::context::image::gimli::load_with_gimli;
 use jingle_sleigh::context::loaded::LoadedSleighContext;
@@ -29,21 +26,6 @@ impl PythonLoadedSleighContext {
 
     pub fn instruction_at(&self, offset: u64) -> Option<PythonInstruction> {
         PythonInstruction::read_from_ctx(&self.context, offset)
-    }
-
-    pub fn model_instruction_at(&self, offset: u64) -> PyResult<PythonModeledInstruction> {
-        let instr = self
-            .context
-            .instruction_at(offset)
-            .ok_or(InstructionDecode)?;
-        PythonModeledInstruction::new(instr, self.context.arch_info())
-    }
-
-    pub fn model_block_at(&self, offset: u64, max_instrs: usize) -> PyResult<PythonModeledBlock> {
-        PythonModeledBlock::new(
-            self.context.arch_info(),
-            self.context.read(offset, max_instrs),
-        )
     }
 
     #[setter]

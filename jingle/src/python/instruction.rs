@@ -20,6 +20,9 @@ impl PythonInstruction {
             info: ctx.borrow().clone(),
         }
     }
+    pub fn instruction(&self) -> &Instruction {
+        &self.instruction
+    }
     pub fn read_from_ctx(ctx: &LoadedSleighContext, offset: u64) -> Option<Self> {
         ctx.instruction_at(offset).map(|i| PythonInstruction {
             instruction: i,
