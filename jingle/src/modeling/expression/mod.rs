@@ -118,8 +118,7 @@ impl PcodeValue for BV {
             UnaryOp::BoolNegate => a.bvxor(BV::from_u64(1, a.get_size())),
             UnaryOp::PopCount => popcount(a, out_bits),
             UnaryOp::LzCount => lzcount(a, out_bits),
-            UnaryOp::Cast
-            | UnaryOp::FloatNaN
+            UnaryOp::FloatNaN
             | UnaryOp::FloatNeg
             | UnaryOp::FloatAbs
             | UnaryOp::FloatSqrt
@@ -159,8 +158,7 @@ impl PcodeValue for BV {
             BinaryOp::IntEqual => bool_out(a.eq(b)),
             BinaryOp::IntNotEqual => bool_out(int_notequal(a, b)),
             BinaryOp::Piece => a.concat(b),
-            BinaryOp::PtrSub
-            | BinaryOp::FloatEqual
+            BinaryOp::FloatEqual
             | BinaryOp::FloatNotEqual
             | BinaryOp::FloatLess
             | BinaryOp::FloatLessEqual

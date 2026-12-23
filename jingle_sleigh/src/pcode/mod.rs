@@ -7,8 +7,8 @@ pub use op_ref::PcodeOpRef;
 
 use crate::context::CallInfo;
 use crate::pcode::PcodeOperation::{
-    Binary, Branch, BranchInd, CBranch, CPoolRef, Call, CallInd, CallOther, Copy, Extract,
-    Fallthrough, Insert, Load, New, PtrAdd, Return, Store, SubPiece, Unary,
+    Binary, Branch, BranchInd, CBranch, CPoolRef, Call, CallInd, CallOther, Copy, Fallthrough,
+    Load, New, Return, Store, SubPiece, Unary,
 };
 
 use crate::GeneralizedVarNode;
@@ -18,6 +18,9 @@ use crate::varnode::{IndirectVarNode, VarNode};
 use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Display, Formatter, LowerHex};
 
+/// A raw p-code operation, as emitted by SLEIGH.
+///
+/// Opcodes that only the Ghidra decompiler introduces (e.g. `PTRADD`, `CAST`) are not represented.
 #[derive(Clone, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub enum PcodeOperation {
     Copy {
@@ -85,13 +88,6 @@ pub enum PcodeOperation {
         /// Must be a constant
         input1: VarNode,
     },
-    PtrAdd {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-        /// Must be a constant
-        input2: u16,
-    },
     CPoolRef {
         input0: VarNode,
         input1: VarNode,
@@ -102,23 +98,6 @@ pub enum PcodeOperation {
         output: VarNode,
         input: VarNode,
         size: Option<VarNode>,
-    },
-    Insert {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-        /// Must be a constant
-        position: u8,
-        /// Must be a constant
-        size: u8,
-    },
-    Extract {
-        output: VarNode,
-        input0: VarNode,
-        /// Must be a constant
-        position: u8,
-        /// Must be a constant
-        size: u8,
     },
 }
 
@@ -190,20 +169,11 @@ impl PcodeOperation {
             SubPiece { input0, input1, .. } => {
                 vec![input0.into(), input1.into()]
             }
-            PtrAdd { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
             CPoolRef { input0, input1, .. } => {
                 vec![input0.into(), input1.into()]
             }
             New { input, .. } => {
                 vec![input.into()]
-            }
-            Insert { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            Extract { input0, .. } => {
-                vec![input0.into()]
             }
         }
     }
@@ -223,11 +193,8 @@ impl PcodeOperation {
             Unary { output, .. } => Some(GeneralizedVarNode::from(output)),
             Binary { output, .. } => Some(GeneralizedVarNode::from(output)),
             SubPiece { output, .. } => Some(GeneralizedVarNode::from(output)),
-            PtrAdd { output, .. } => Some(GeneralizedVarNode::from(output)),
             CPoolRef { output, .. } => Some(GeneralizedVarNode::from(output)),
             New { output, .. } => Some(GeneralizedVarNode::from(output)),
-            Insert { output, .. } => Some(GeneralizedVarNode::from(output)),
-            Extract { output, .. } => Some(GeneralizedVarNode::from(output)),
         }
     }
 }
@@ -337,12 +304,6 @@ impl TryFrom<RawPcodeOp> for PcodeOperation {
             }
             OpCode::CPUI_RETURN => one_in_indirect!(Return),
             OpCode::CPUI_SUBPIECE => two_in_one_out!(SubPiece),
-            OpCode::CPUI_PTRADD => PtrAdd {
-                output: VarNode::from(value.output),
-                input0: VarNode::from(&value.inputs[0]),
-                input1: VarNode::from(&value.inputs[1]),
-                input2: value.inputs[2].offset as u16,
-            },
             OpCode::CPUI_CPOOLREF => CPoolRef {
                 output: VarNode::from(value.output),
                 input0: VarNode::from(&value.inputs[0]),
@@ -354,19 +315,6 @@ impl TryFrom<RawPcodeOp> for PcodeOperation {
                 output: VarNode::from(value.output),
                 input: VarNode::from(&value.inputs[0]),
                 size: value.inputs.get(1).map(VarNode::from),
-            },
-            OpCode::CPUI_INSERT => Insert {
-                output: VarNode::from(value.output),
-                input0: VarNode::from(&value.inputs[0]),
-                input1: VarNode::from(&value.inputs[1]),
-                position: value.inputs[2].offset as u8,
-                size: value.inputs[3].offset as u8,
-            },
-            OpCode::CPUI_ZPULL => Extract {
-                output: VarNode::from(value.output),
-                input0: VarNode::from(&value.inputs[0]),
-                position: value.inputs[1].offset as u8,
-                size: value.inputs[2].offset as u8,
             },
             opcode => {
                 if let Some(op) = UnaryOp::from_opcode(opcode) {
@@ -383,7 +331,8 @@ impl TryFrom<RawPcodeOp> for PcodeOperation {
                         input1: VarNode::from(&value.inputs[1]),
                     }
                 } else {
-                    // Sleigh should not be emitting any other values.
+                    // The remaining opcodes (e.g. PTRADD, CAST) are only introduced by the
+                    // decompiler; sleigh does not emit them.
                     unreachable!()
                 }
             }
@@ -413,11 +362,8 @@ impl From<&PcodeOperation> for OpCode {
             Unary { op, .. } => (*op).into(),
             Binary { op, .. } => (*op).into(),
             SubPiece { .. } => OpCode::CPUI_SUBPIECE,
-            PtrAdd { .. } => OpCode::CPUI_PTRADD,
             CPoolRef { .. } => OpCode::CPUI_CPOOLREF,
             New { .. } => OpCode::CPUI_NEW,
-            Insert { .. } => OpCode::CPUI_INSERT,
-            Extract { .. } => OpCode::CPUI_ZPULL,
         }
     }
 }

@@ -62,7 +62,6 @@ operators! {
         FloatCeil = CPUI_FLOAT_CEIL,
         FloatFloor = CPUI_FLOAT_FLOOR,
         FloatRound = CPUI_FLOAT_ROUND,
-        Cast = CPUI_CAST,
         PopCount = CPUI_POPCOUNT,
         LzCount = CPUI_LZCOUNT,
     }
@@ -106,6 +105,5 @@ operators! {
         FloatSub = CPUI_FLOAT_SUB,
         /// Concatenation; the first input is the most significant
         Piece = CPUI_PIECE,
-        PtrSub = CPUI_PTRSUB,
     }
 }

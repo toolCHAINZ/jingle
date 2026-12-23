@@ -38,7 +38,6 @@ impl PcodeValue for Rc<Value> {
             UnaryOp::BoolNegate => Value::bool_negate(a),
             UnaryOp::PopCount => Value::popcount(a),
             UnaryOp::LzCount
-            | UnaryOp::Cast
             | UnaryOp::FloatNaN
             | UnaryOp::FloatNeg
             | UnaryOp::FloatAbs
@@ -84,7 +83,6 @@ impl PcodeValue for Rc<Value> {
             | BinaryOp::IntRem
             | BinaryOp::IntSignedRem
             | BinaryOp::Piece
-            | BinaryOp::PtrSub
             | BinaryOp::FloatEqual
             | BinaryOp::FloatNotEqual
             | BinaryOp::FloatLess
