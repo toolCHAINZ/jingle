@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0](https://github.com/toolCHAINZ/jingle/compare/jingle-v0.6.40...jingle-v0.7.0) - 2026-12-23
+
+### Added
+
+- [**breaking**] replace JingleDisplay with Display and a global arch info ([#314](https://github.com/toolCHAINZ/jingle/pull/314))
+
+### Other
+
+- separate p-code operation layer ([#312](https://github.com/toolCHAINZ/jingle/pull/312))
+
 ## [0.6.40](https://github.com/toolCHAINZ/jingle/compare/jingle-v0.6.39...jingle-v0.6.40) - 2026-12-01
 
 ### Fixed
