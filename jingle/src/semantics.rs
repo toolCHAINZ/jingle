@@ -53,9 +53,11 @@ pub fn eval<V: PcodeValue, E>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::analysis::valuation::Value;
     use crate::modeling::machine::memory::MemoryState;
     use jingle_sleigh::{IndirectVarNode, SleighArchInfo, SleighEndianness, SpaceInfo, SpaceType};
-    use z3::ast::BV;
+    use std::rc::Rc;
+    use z3::ast::{Ast, BV};
     use z3::{SatResult, Solver};
 
     fn arch() -> SleighArchInfo {
@@ -169,5 +171,54 @@ mod tests {
             let input = init.read(op.inputs().remove(0)).unwrap();
             assert_equivalent(&op, &input, &end.read(op.output().unwrap()).unwrap());
         }
+    }
+
+    /// Wherever the valuation domain folds an operation on constants to a constant, it must be
+    /// the same constant that the SMT semantics give.
+    #[test]
+    fn valuation_agrees_with_smt_on_constants() {
+        let mut folded = std::collections::HashSet::new();
+        let mut mismatches = vec![];
+        for op in direct_ops() {
+            let samples: &[u64] = match op {
+                PcodeOperation::Unary {
+                    op: UnaryOp::BoolNegate,
+                    ..
+                }
+                | PcodeOperation::Binary {
+                    op: BinaryOp::BoolAnd | BinaryOp::BoolOr | BinaryOp::BoolXor,
+                    ..
+                } => &[0, 1],
+                _ => &[0, 1, 5, 17, 0x7fff, 0x8000, 0xff80, 0xffff],
+            };
+            for &x in samples {
+                for &y in samples {
+                    let pick = |vn: &VarNode| if vn.offset() == 0 { x } else { y };
+                    let bv = eval(&op, |vn| {
+                        Ok::<_, ()>(BV::from_u64(pick(vn), vn.size() as u32 * 8))
+                    });
+                    let value = eval(&op, |vn| {
+                        Ok::<_, ()>(Rc::new(Value::const_(pick(vn) as i64, vn.size())))
+                    });
+                    let (Some(bv), Some(value)) = (bv.unwrap(), value.unwrap()) else {
+                        continue;
+                    };
+                    let Some(actual) = value.simplify().as_const_value() else {
+                        continue;
+                    };
+                    folded.insert(op.opcode().to_string());
+                    let bits = bv.get_size();
+                    let actual = actual as u64 & (u64::MAX >> (64 - bits));
+                    let expected = bv.simplify().as_u64().unwrap();
+                    if actual != expected {
+                        mismatches.push(format!(
+                            "{op} on {x:#x}, {y:#x}: smt {expected:#x}, valuation {actual:#x}"
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(folded.len() > 15, "too few folded: {folded:?}");
+        assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
     }
 }

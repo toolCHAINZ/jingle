@@ -1894,6 +1894,12 @@ impl Simplify for Load {
 }
 
 /// Return a bitmask covering exactly `size_bytes` bytes (up to 8).
+/// Interprets a constant as a signed integer of its own size
+fn signed_const(vn: &VarNode) -> i64 {
+    let unused_bits = 64 - 8 * vn.size().clamp(1, 8) as u32;
+    ((vn.offset() << unused_bits) as i64) >> unused_bits
+}
+
 fn mask_for_size(size_bytes: usize) -> u64 {
     if size_bytes >= 8 {
         u64::MAX
@@ -2196,7 +2202,7 @@ impl Simplify for IntSLess {
         }
         if let (Some(av), Some(bv)) = (new_a.as_ref().as_const(), new_b.as_ref().as_const()) {
             return Rc::new(Value::make_const(
-                ((av.offset() as i64) < (bv.offset() as i64)) as i64,
+                (signed_const(av) < signed_const(bv)) as i64,
                 1,
             ));
         }
@@ -2279,7 +2285,7 @@ impl Simplify for IntSLessEqual {
         }
         if let (Some(av), Some(bv)) = (new_a.as_ref().as_const(), new_b.as_ref().as_const()) {
             return Rc::new(Value::make_const(
-                ((av.offset() as i64) <= (bv.offset() as i64)) as i64,
+                (signed_const(av) <= signed_const(bv)) as i64,
                 1,
             ));
         }

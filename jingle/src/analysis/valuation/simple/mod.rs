@@ -30,8 +30,9 @@ impl PcodeValue for Rc<Value> {
             UnaryOp::IntZExt => Value::zero_extend(a, out_size),
             UnaryOp::IntSExt => Value::sign_extend(a, out_size),
             UnaryOp::IntNegate => {
-                let zero = Rc::new(Value::const_(0, a.size()));
-                Value::sub_rc(zero, a)
+                // Bitwise not: !a == -1 - a
+                let ones = Rc::new(Value::const_(-1, a.size()));
+                Value::sub_rc(ones, a)
             }
             UnaryOp::Int2Comp => Value::int_2comp(a),
             UnaryOp::BoolNegate => Value::bool_negate(a),
