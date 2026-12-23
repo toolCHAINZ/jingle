@@ -1,18 +1,14 @@
 pub mod branch;
+mod op;
 pub mod op_ref;
 pub(crate) mod parse;
+pub use op::{BinaryOp, UnaryOp};
 pub use op_ref::PcodeOpRef;
 
 use crate::context::CallInfo;
 use crate::pcode::PcodeOperation::{
-    BoolAnd, BoolNegate, BoolOr, BoolXor, Branch, BranchInd, CBranch, CPoolRef, Call, CallInd,
-    CallOther, Cast, Copy, Extract, Fallthrough, Float2Float, FloatAbs, FloatAdd, FloatCeil,
-    FloatDiv, FloatEqual, FloatFloor, FloatLess, FloatLessEqual, FloatMult, FloatNaN, FloatNeg,
-    FloatNotEqual, FloatRound, FloatSqrt, FloatSub, FloatTrunc, Insert, Int2Comp, Int2Float,
-    IntAdd, IntAnd, IntCarry, IntDiv, IntEqual, IntLeftShift, IntLess, IntLessEqual, IntMult,
-    IntNegate, IntNotEqual, IntOr, IntRem, IntRightShift, IntSExt, IntSignedBorrow, IntSignedCarry,
-    IntSignedDiv, IntSignedLess, IntSignedLessEqual, IntSignedRem, IntSignedRightShift, IntSub,
-    IntXor, IntZExt, Load, LzCount, New, Piece, PopCount, PtrAdd, PtrSub, Return, Store, SubPiece,
+    Binary, Branch, BranchInd, CBranch, CPoolRef, Call, CallInd, CallOther, Copy, Extract,
+    Fallthrough, Insert, Load, New, PtrAdd, Return, Store, SubPiece, Unary,
 };
 
 use crate::GeneralizedVarNode;
@@ -69,244 +65,25 @@ pub enum PcodeOperation {
     Return {
         input: IndirectVarNode,
     },
-    IntEqual {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    IntNotEqual {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    IntSignedLess {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    IntSignedLessEqual {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    IntLess {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    IntLessEqual {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    IntSExt {
-        input: VarNode,
-        output: VarNode,
-    },
-    IntZExt {
-        input: VarNode,
-        output: VarNode,
-    },
-    IntAdd {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    IntSub {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    IntCarry {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    IntSignedCarry {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    IntSignedBorrow {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    Int2Comp {
+    /// An operation computing `output` from the value of a single input
+    Unary {
+        op: UnaryOp,
         output: VarNode,
         input: VarNode,
     },
-    IntNegate {
-        output: VarNode,
-        input: VarNode,
-    },
-    IntXor {
+    /// An operation computing `output` from the values of two inputs
+    Binary {
+        op: BinaryOp,
         output: VarNode,
         input0: VarNode,
         input1: VarNode,
     },
-    IntAnd {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    IntOr {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    IntLeftShift {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    IntRightShift {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    IntSignedRightShift {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    IntMult {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    IntDiv {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    IntSignedDiv {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    IntRem {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    IntSignedRem {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    BoolNegate {
-        output: VarNode,
-        input: VarNode,
-    },
-    BoolXor {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    BoolAnd {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    BoolOr {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    FloatEqual {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    FloatNotEqual {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    FloatLess {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    FloatLessEqual {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    FloatNaN {
-        output: VarNode,
-        input: VarNode,
-    },
-    FloatAdd {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    FloatDiv {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    FloatMult {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    FloatSub {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
-    FloatNeg {
-        output: VarNode,
-        input: VarNode,
-    },
-    FloatAbs {
-        output: VarNode,
-        input: VarNode,
-    },
-    FloatSqrt {
-        output: VarNode,
-        input: VarNode,
-    },
-    Int2Float {
-        output: VarNode,
-        input: VarNode,
-    },
-    Float2Float {
-        output: VarNode,
-        input: VarNode,
-    },
-    FloatTrunc {
-        output: VarNode,
-        input: VarNode,
-    },
-    FloatCeil {
-        output: VarNode,
-        input: VarNode,
-    },
-    FloatFloor {
-        output: VarNode,
-        input: VarNode,
-    },
-    FloatRound {
-        output: VarNode,
-        input: VarNode,
-    },
-    Piece {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
-    },
+    /// Drops the low `input1` bytes of `input0`
     SubPiece {
         output: VarNode,
         input0: VarNode,
+        /// Must be a constant
         input1: VarNode,
-    },
-    Cast {
-        output: VarNode,
-        input: VarNode,
     },
     PtrAdd {
         output: VarNode,
@@ -314,11 +91,6 @@ pub enum PcodeOperation {
         input1: VarNode,
         /// Must be a constant
         input2: u16,
-    },
-    PtrSub {
-        output: VarNode,
-        input0: VarNode,
-        input1: VarNode,
     },
     CPoolRef {
         input0: VarNode,
@@ -347,14 +119,6 @@ pub enum PcodeOperation {
         position: u8,
         /// Must be a constant
         size: u8,
-    },
-    PopCount {
-        input: VarNode,
-        output: VarNode,
-    },
-    LzCount {
-        output: VarNode,
-        input: VarNode,
     },
 }
 
@@ -417,163 +181,16 @@ impl PcodeOperation {
             Return { input, .. } => {
                 vec![input.into()]
             }
-            IntEqual { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            IntNotEqual { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            IntSignedLess { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            IntSignedLessEqual { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            IntLess { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            IntLessEqual { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            IntSExt { input, .. } => {
+            Unary { input, .. } => {
                 vec![input.into()]
             }
-            IntZExt { input, .. } => {
-                vec![input.into()]
-            }
-            IntAdd { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            IntSub { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            IntCarry { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            IntSignedCarry { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            IntSignedBorrow { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            Int2Comp { input, .. } => {
-                vec![input.into()]
-            }
-            IntNegate { input, .. } => {
-                vec![input.into()]
-            }
-            IntXor { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            IntAnd { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            IntOr { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            IntLeftShift { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            IntRightShift { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            IntSignedRightShift { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            IntMult { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            IntDiv { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            IntSignedDiv { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            IntRem { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            IntSignedRem { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            BoolNegate { input, .. } => {
-                vec![input.into()]
-            }
-            BoolXor { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            BoolAnd { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            BoolOr { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            FloatEqual { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            FloatNotEqual { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            FloatLess { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            FloatLessEqual { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            FloatNaN { input, .. } => {
-                vec![input.into()]
-            }
-            FloatAdd { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            FloatDiv { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            FloatMult { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            FloatSub { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            FloatNeg { input, .. } => {
-                vec![input.into()]
-            }
-            FloatAbs { input, .. } => {
-                vec![input.into()]
-            }
-            FloatSqrt { input, .. } => {
-                vec![input.into()]
-            }
-            Int2Float { input, .. } => {
-                vec![input.into()]
-            }
-            Float2Float { input, .. } => {
-                vec![input.into()]
-            }
-            FloatTrunc { input, .. } => {
-                vec![input.into()]
-            }
-            FloatCeil { input, .. } => {
-                vec![input.into()]
-            }
-            FloatFloor { input, .. } => {
-                vec![input.into()]
-            }
-            FloatRound { input, .. } => {
-                vec![input.into()]
-            }
-            Piece { input0, input1, .. } => {
+            Binary { input0, input1, .. } => {
                 vec![input0.into(), input1.into()]
             }
             SubPiece { input0, input1, .. } => {
                 vec![input0.into(), input1.into()]
             }
-            Cast { input, .. } => {
-                vec![input.into()]
-            }
             PtrAdd { input0, input1, .. } => {
-                vec![input0.into(), input1.into()]
-            }
-            PtrSub { input0, input1, .. } => {
                 vec![input0.into(), input1.into()]
             }
             CPoolRef { input0, input1, .. } => {
@@ -587,12 +204,6 @@ impl PcodeOperation {
             }
             Extract { input0, .. } => {
                 vec![input0.into()]
-            }
-            PopCount { input, .. } => {
-                vec![input.into()]
-            }
-            LzCount { input, .. } => {
-                vec![input.into()]
             }
         }
     }
@@ -609,65 +220,14 @@ impl PcodeOperation {
             CallInd { .. } => None,
             CallOther { output, .. } => (*output).map(GeneralizedVarNode::from),
             Return { .. } => None,
-            IntEqual { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntNotEqual { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntSignedLess { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntSignedLessEqual { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntLess { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntLessEqual { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntSExt { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntZExt { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntAdd { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntSub { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntCarry { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntSignedCarry { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntSignedBorrow { output, .. } => Some(GeneralizedVarNode::from(output)),
-            Int2Comp { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntNegate { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntXor { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntAnd { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntOr { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntLeftShift { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntRightShift { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntSignedRightShift { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntMult { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntDiv { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntSignedDiv { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntRem { output, .. } => Some(GeneralizedVarNode::from(output)),
-            IntSignedRem { output, .. } => Some(GeneralizedVarNode::from(output)),
-            BoolNegate { output, .. } => Some(GeneralizedVarNode::from(output)),
-            BoolXor { output, .. } => Some(GeneralizedVarNode::from(output)),
-            BoolAnd { output, .. } => Some(GeneralizedVarNode::from(output)),
-            BoolOr { output, .. } => Some(GeneralizedVarNode::from(output)),
-            FloatEqual { output, .. } => Some(GeneralizedVarNode::from(output)),
-            FloatNotEqual { output, .. } => Some(GeneralizedVarNode::from(output)),
-            FloatLess { output, .. } => Some(GeneralizedVarNode::from(output)),
-            FloatLessEqual { output, .. } => Some(GeneralizedVarNode::from(output)),
-            FloatNaN { output, .. } => Some(GeneralizedVarNode::from(output)),
-            FloatAdd { output, .. } => Some(GeneralizedVarNode::from(output)),
-            FloatDiv { output, .. } => Some(GeneralizedVarNode::from(output)),
-            FloatMult { output, .. } => Some(GeneralizedVarNode::from(output)),
-            FloatSub { output, .. } => Some(GeneralizedVarNode::from(output)),
-            FloatNeg { output, .. } => Some(GeneralizedVarNode::from(output)),
-            FloatAbs { output, .. } => Some(GeneralizedVarNode::from(output)),
-            FloatSqrt { output, .. } => Some(GeneralizedVarNode::from(output)),
-            Int2Float { output, .. } => Some(GeneralizedVarNode::from(output)),
-            Float2Float { output, .. } => Some(GeneralizedVarNode::from(output)),
-            FloatTrunc { output, .. } => Some(GeneralizedVarNode::from(output)),
-            FloatCeil { output, .. } => Some(GeneralizedVarNode::from(output)),
-            FloatFloor { output, .. } => Some(GeneralizedVarNode::from(output)),
-            FloatRound { output, .. } => Some(GeneralizedVarNode::from(output)),
-            Piece { output, .. } => Some(GeneralizedVarNode::from(output)),
+            Unary { output, .. } => Some(GeneralizedVarNode::from(output)),
+            Binary { output, .. } => Some(GeneralizedVarNode::from(output)),
             SubPiece { output, .. } => Some(GeneralizedVarNode::from(output)),
-            Cast { output, .. } => Some(GeneralizedVarNode::from(output)),
             PtrAdd { output, .. } => Some(GeneralizedVarNode::from(output)),
-            PtrSub { output, .. } => Some(GeneralizedVarNode::from(output)),
             CPoolRef { output, .. } => Some(GeneralizedVarNode::from(output)),
             New { output, .. } => Some(GeneralizedVarNode::from(output)),
             Insert { output, .. } => Some(GeneralizedVarNode::from(output)),
             Extract { output, .. } => Some(GeneralizedVarNode::from(output)),
-            PopCount { output, .. } => Some(GeneralizedVarNode::from(output)),
-            LzCount { output, .. } => Some(GeneralizedVarNode::from(output)),
         }
     }
 }
@@ -776,67 +336,12 @@ impl TryFrom<RawPcodeOp> for PcodeOperation {
                 }
             }
             OpCode::CPUI_RETURN => one_in_indirect!(Return),
-            OpCode::CPUI_INT_EQUAL => two_in_one_out!(IntEqual),
-            OpCode::CPUI_INT_NOTEQUAL => two_in_one_out!(IntNotEqual),
-            OpCode::CPUI_INT_SLESS => two_in_one_out!(IntSignedLess),
-            OpCode::CPUI_INT_SLESSEQUAL => two_in_one_out!(IntSignedLessEqual),
-            OpCode::CPUI_INT_LESS => two_in_one_out!(IntLess),
-            OpCode::CPUI_INT_LESSEQUAL => two_in_one_out!(IntLessEqual),
-            OpCode::CPUI_INT_ZEXT => one_in_one_out!(IntZExt),
-            OpCode::CPUI_INT_SEXT => one_in_one_out!(IntSExt),
-            OpCode::CPUI_INT_ADD => two_in_one_out!(IntAdd),
-            OpCode::CPUI_INT_SUB => two_in_one_out!(IntSub),
-            OpCode::CPUI_INT_CARRY => two_in_one_out!(IntCarry),
-            OpCode::CPUI_INT_SCARRY => two_in_one_out!(IntSignedCarry),
-            OpCode::CPUI_INT_SBORROW => two_in_one_out!(IntSignedBorrow),
-            OpCode::CPUI_INT_2COMP => one_in_one_out!(Int2Comp),
-            OpCode::CPUI_INT_NEGATE => one_in_one_out!(IntNegate),
-            OpCode::CPUI_INT_XOR => two_in_one_out!(IntXor),
-            OpCode::CPUI_INT_AND => two_in_one_out!(IntAnd),
-            OpCode::CPUI_INT_OR => two_in_one_out!(IntOr),
-            OpCode::CPUI_INT_LEFT => two_in_one_out!(IntLeftShift),
-            OpCode::CPUI_INT_RIGHT => two_in_one_out!(IntRightShift),
-            OpCode::CPUI_INT_SRIGHT => two_in_one_out!(IntSignedRightShift),
-            OpCode::CPUI_INT_MULT => two_in_one_out!(IntMult),
-            OpCode::CPUI_INT_DIV => two_in_one_out!(IntDiv),
-            OpCode::CPUI_INT_SDIV => two_in_one_out!(IntSignedDiv),
-            OpCode::CPUI_INT_REM => two_in_one_out!(IntRem),
-            OpCode::CPUI_INT_SREM => two_in_one_out!(IntSignedRem),
-            OpCode::CPUI_BOOL_NEGATE => one_in_one_out!(BoolNegate),
-            OpCode::CPUI_BOOL_XOR => two_in_one_out!(BoolXor),
-            OpCode::CPUI_BOOL_AND => two_in_one_out!(BoolAnd),
-            OpCode::CPUI_BOOL_OR => two_in_one_out!(BoolOr),
-            OpCode::CPUI_FLOAT_EQUAL => two_in_one_out!(FloatEqual),
-            OpCode::CPUI_FLOAT_NOTEQUAL => two_in_one_out!(FloatNotEqual),
-            OpCode::CPUI_FLOAT_LESS => two_in_one_out!(FloatLess),
-            OpCode::CPUI_FLOAT_LESSEQUAL => two_in_one_out!(FloatLessEqual),
-            OpCode::CPUI_FLOAT_NAN => one_in_one_out!(FloatNaN),
-            OpCode::CPUI_FLOAT_ADD => two_in_one_out!(FloatAdd),
-            OpCode::CPUI_FLOAT_DIV => two_in_one_out!(FloatDiv),
-            OpCode::CPUI_FLOAT_MULT => two_in_one_out!(FloatMult),
-            OpCode::CPUI_FLOAT_SUB => two_in_one_out!(FloatSub),
-            OpCode::CPUI_FLOAT_NEG => one_in_one_out!(FloatNeg),
-            OpCode::CPUI_FLOAT_ABS => one_in_one_out!(FloatAbs),
-            OpCode::CPUI_FLOAT_SQRT => one_in_one_out!(FloatSqrt),
-            OpCode::CPUI_FLOAT_INT2FLOAT => one_in_one_out!(Int2Float),
-            OpCode::CPUI_FLOAT_FLOAT2FLOAT => one_in_one_out!(Float2Float),
-            OpCode::CPUI_FLOAT_TRUNC => one_in_one_out!(FloatTrunc),
-            OpCode::CPUI_FLOAT_CEIL => one_in_one_out!(FloatCeil),
-            OpCode::CPUI_FLOAT_FLOOR => one_in_one_out!(FloatFloor),
-            OpCode::CPUI_FLOAT_ROUND => one_in_one_out!(FloatRound),
-            OpCode::CPUI_PIECE => two_in_one_out!(Piece),
             OpCode::CPUI_SUBPIECE => two_in_one_out!(SubPiece),
-            OpCode::CPUI_CAST => one_in_one_out!(Cast),
             OpCode::CPUI_PTRADD => PtrAdd {
                 output: VarNode::from(value.output),
                 input0: VarNode::from(&value.inputs[0]),
                 input1: VarNode::from(&value.inputs[1]),
                 input2: value.inputs[2].offset as u16,
-            },
-            OpCode::CPUI_PTRSUB => PtrSub {
-                output: VarNode::from(value.output),
-                input0: VarNode::from(&value.inputs[0]),
-                input1: VarNode::from(&value.inputs[1]),
             },
             OpCode::CPUI_CPOOLREF => CPoolRef {
                 output: VarNode::from(value.output),
@@ -863,10 +368,25 @@ impl TryFrom<RawPcodeOp> for PcodeOperation {
                 position: value.inputs[1].offset as u8,
                 size: value.inputs[2].offset as u8,
             },
-            OpCode::CPUI_POPCOUNT => one_in_one_out!(PopCount),
-            OpCode::CPUI_LZCOUNT => one_in_one_out!(LzCount),
-            // Sleigh should not be emitting any other values.
-            _ => unreachable!(),
+            opcode => {
+                if let Some(op) = UnaryOp::from_opcode(opcode) {
+                    Unary {
+                        op,
+                        output: VarNode::from(value.output),
+                        input: VarNode::from(&value.inputs[0]),
+                    }
+                } else if let Some(op) = BinaryOp::from_opcode(opcode) {
+                    Binary {
+                        op,
+                        output: VarNode::from(value.output),
+                        input0: VarNode::from(&value.inputs[0]),
+                        input1: VarNode::from(&value.inputs[1]),
+                    }
+                } else {
+                    // Sleigh should not be emitting any other values.
+                    unreachable!()
+                }
+            }
         };
         Ok(o)
     }
@@ -890,65 +410,14 @@ impl From<&PcodeOperation> for OpCode {
             CallInd { .. } => OpCode::CPUI_CALLIND,
             CallOther { .. } => OpCode::CPUI_CALLOTHER,
             Return { .. } => OpCode::CPUI_RETURN,
-            IntEqual { .. } => OpCode::CPUI_INT_EQUAL,
-            IntNotEqual { .. } => OpCode::CPUI_INT_NOTEQUAL,
-            IntSignedLess { .. } => OpCode::CPUI_INT_SLESS,
-            IntSignedLessEqual { .. } => OpCode::CPUI_INT_SLESSEQUAL,
-            IntLess { .. } => OpCode::CPUI_INT_LESS,
-            IntLessEqual { .. } => OpCode::CPUI_INT_LESSEQUAL,
-            IntSExt { .. } => OpCode::CPUI_INT_SEXT,
-            IntZExt { .. } => OpCode::CPUI_INT_ZEXT,
-            IntAdd { .. } => OpCode::CPUI_INT_ADD,
-            IntSub { .. } => OpCode::CPUI_INT_SUB,
-            IntCarry { .. } => OpCode::CPUI_INT_CARRY,
-            IntSignedCarry { .. } => OpCode::CPUI_INT_SCARRY,
-            IntSignedBorrow { .. } => OpCode::CPUI_INT_SBORROW,
-            Int2Comp { .. } => OpCode::CPUI_INT_2COMP,
-            IntNegate { .. } => OpCode::CPUI_INT_NEGATE,
-            IntXor { .. } => OpCode::CPUI_INT_XOR,
-            IntAnd { .. } => OpCode::CPUI_INT_AND,
-            IntOr { .. } => OpCode::CPUI_INT_OR,
-            IntLeftShift { .. } => OpCode::CPUI_INT_LEFT,
-            IntRightShift { .. } => OpCode::CPUI_INT_RIGHT,
-            IntSignedRightShift { .. } => OpCode::CPUI_INT_SRIGHT,
-            IntMult { .. } => OpCode::CPUI_INT_MULT,
-            IntDiv { .. } => OpCode::CPUI_INT_DIV,
-            IntSignedDiv { .. } => OpCode::CPUI_INT_SDIV,
-            IntRem { .. } => OpCode::CPUI_INT_REM,
-            IntSignedRem { .. } => OpCode::CPUI_INT_SREM,
-            BoolNegate { .. } => OpCode::CPUI_BOOL_NEGATE,
-            BoolXor { .. } => OpCode::CPUI_BOOL_XOR,
-            BoolAnd { .. } => OpCode::CPUI_BOOL_AND,
-            BoolOr { .. } => OpCode::CPUI_BOOL_OR,
-            FloatEqual { .. } => OpCode::CPUI_FLOAT_EQUAL,
-            FloatNotEqual { .. } => OpCode::CPUI_FLOAT_NOTEQUAL,
-            FloatLess { .. } => OpCode::CPUI_FLOAT_LESS,
-            FloatLessEqual { .. } => OpCode::CPUI_FLOAT_LESSEQUAL,
-            FloatNaN { .. } => OpCode::CPUI_FLOAT_NAN,
-            FloatAdd { .. } => OpCode::CPUI_FLOAT_ADD,
-            FloatDiv { .. } => OpCode::CPUI_FLOAT_DIV,
-            FloatMult { .. } => OpCode::CPUI_FLOAT_MULT,
-            FloatSub { .. } => OpCode::CPUI_FLOAT_SUB,
-            FloatNeg { .. } => OpCode::CPUI_FLOAT_NEG,
-            FloatAbs { .. } => OpCode::CPUI_FLOAT_ABS,
-            FloatSqrt { .. } => OpCode::CPUI_FLOAT_SQRT,
-            Int2Float { .. } => OpCode::CPUI_FLOAT_INT2FLOAT,
-            Float2Float { .. } => OpCode::CPUI_FLOAT_FLOAT2FLOAT,
-            FloatTrunc { .. } => OpCode::CPUI_FLOAT_TRUNC,
-            FloatCeil { .. } => OpCode::CPUI_FLOAT_CEIL,
-            FloatFloor { .. } => OpCode::CPUI_FLOAT_FLOOR,
-            FloatRound { .. } => OpCode::CPUI_FLOAT_ROUND,
-            Piece { .. } => OpCode::CPUI_PIECE,
+            Unary { op, .. } => (*op).into(),
+            Binary { op, .. } => (*op).into(),
             SubPiece { .. } => OpCode::CPUI_SUBPIECE,
-            Cast { .. } => OpCode::CPUI_CAST,
             PtrAdd { .. } => OpCode::CPUI_PTRADD,
-            PtrSub { .. } => OpCode::CPUI_PTRSUB,
             CPoolRef { .. } => OpCode::CPUI_CPOOLREF,
             New { .. } => OpCode::CPUI_NEW,
             Insert { .. } => OpCode::CPUI_INSERT,
             Extract { .. } => OpCode::CPUI_ZPULL,
-            PopCount { .. } => OpCode::CPUI_POPCOUNT,
-            LzCount { .. } => OpCode::CPUI_LZCOUNT,
         }
     }
 }

@@ -4,10 +4,9 @@ mod error;
 pub mod modeling;
 #[cfg(feature = "pyo3")]
 pub mod python;
-mod translator;
+pub mod semantics;
 pub mod varnode;
 
 pub use jingle_sleigh as sleigh;
 
 pub use error::JingleError;
-pub use translator::SleighTranslator;

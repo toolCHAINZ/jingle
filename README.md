@@ -48,7 +48,7 @@ cargo install --features bin jingle
 If you are using the [CLI](./jingle),
 then provide the path to ghidra as an argument in your first run.
 
-The CLI produces disassembly, pcode, and SMT models for small hex-encoded instruction encodings. Note that the CLI uses an older version of `jingle`'s modeling that does not support arbitrary control flow.
+The CLI produces disassembly, pcode, and SMT models for small hex-encoded instruction encodings. Note that the CLI models the given instructions as a straight line: branches are not followed.
 
 
 ## Development

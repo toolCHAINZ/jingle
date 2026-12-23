@@ -9,14 +9,96 @@ use crate::analysis::valuation::simple::valuation::ValuationSet;
 use crate::analysis::varnode_map::VarNodeMap;
 use crate::display::JingleDisplay;
 use crate::modeling::machine::cpu::concrete::ConcretePcodeAddress;
-use jingle_sleigh::{GeneralizedVarNode, PcodeOperation, SleighArchInfo, SpaceType, VarNode};
+use crate::semantics::{PcodeValue, eval};
+use jingle_sleigh::{
+    BinaryOp, GeneralizedVarNode, PcodeOperation, SleighArchInfo, SpaceType, UnaryOp, VarNode,
+};
 use std::borrow::Borrow;
 use std::cmp::Ordering;
+use std::convert::Infallible;
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::hash::{Hash, Hasher};
 
 use crate::analysis::valuation::simple::value::{Load, Value};
 use std::rc::Rc;
+
+/// The symbolic semantics of p-code operators used by the valuation analysis
+impl PcodeValue for Rc<Value> {
+    fn unary(op: UnaryOp, a: &Self, out_size: usize) -> Option<Self> {
+        let a = a.clone();
+        Some(Rc::new(match op {
+            UnaryOp::IntZExt => Value::zero_extend(a, out_size),
+            UnaryOp::IntSExt => Value::sign_extend(a, out_size),
+            UnaryOp::IntNegate => {
+                let zero = Rc::new(Value::const_(0, a.size()));
+                Value::sub_rc(zero, a)
+            }
+            UnaryOp::Int2Comp => Value::int_2comp(a),
+            UnaryOp::BoolNegate => Value::bool_negate(a),
+            UnaryOp::PopCount => Value::popcount(a),
+            UnaryOp::LzCount
+            | UnaryOp::Cast
+            | UnaryOp::FloatNaN
+            | UnaryOp::FloatNeg
+            | UnaryOp::FloatAbs
+            | UnaryOp::FloatSqrt
+            | UnaryOp::Int2Float
+            | UnaryOp::Float2Float
+            | UnaryOp::FloatTrunc
+            | UnaryOp::FloatCeil
+            | UnaryOp::FloatFloor
+            | UnaryOp::FloatRound => return None,
+        }))
+    }
+
+    fn binary(op: BinaryOp, a: &Self, b: &Self, _out_size: usize) -> Option<Self> {
+        let (a, b) = (a.clone(), b.clone());
+        let size = std::cmp::max(a.size(), b.size());
+        Some(Rc::new(match op {
+            BinaryOp::IntAdd => Value::add_rc(a, b),
+            BinaryOp::IntSub => Value::sub_rc(a, b),
+            BinaryOp::IntMult => Value::mul_rc(a, b),
+            BinaryOp::IntAnd => Value::and_rc(a, b),
+            BinaryOp::IntOr => Value::or_rc(a, b),
+            BinaryOp::IntXor => Value::xor_rc(a, b),
+            BinaryOp::BoolAnd => Value::bool_and(a, b),
+            BinaryOp::BoolOr => Value::bool_or(a, b),
+            BinaryOp::BoolXor => Value::bool_xor(a, b),
+            BinaryOp::IntLeftShift => Value::IntLeftShift(value::IntLeftShiftExpr(a, b, size)),
+            BinaryOp::IntRightShift => Value::IntRightShift(value::IntRightShiftExpr(a, b, size)),
+            BinaryOp::IntSignedRightShift => {
+                Value::IntSignedRightShift(value::IntSignedRightShiftExpr(a, b, size))
+            }
+            BinaryOp::IntEqual => Value::int_equal(a, b),
+            BinaryOp::IntNotEqual => Value::int_not_equal(a, b),
+            BinaryOp::IntLess => Value::int_less(a, b),
+            BinaryOp::IntLessEqual => Value::int_less_equal(a, b),
+            BinaryOp::IntSignedLess => Value::int_sless(a, b),
+            BinaryOp::IntSignedLessEqual => Value::int_sless_equal(a, b),
+            BinaryOp::IntCarry => Value::int_carry(a, b),
+            BinaryOp::IntSignedCarry => Value::int_scarry(a, b),
+            BinaryOp::IntSignedBorrow => Value::int_sborrow(a, b),
+            BinaryOp::IntDiv
+            | BinaryOp::IntSignedDiv
+            | BinaryOp::IntRem
+            | BinaryOp::IntSignedRem
+            | BinaryOp::Piece
+            | BinaryOp::PtrSub
+            | BinaryOp::FloatEqual
+            | BinaryOp::FloatNotEqual
+            | BinaryOp::FloatLess
+            | BinaryOp::FloatLessEqual
+            | BinaryOp::FloatAdd
+            | BinaryOp::FloatDiv
+            | BinaryOp::FloatMult
+            | BinaryOp::FloatSub => return None,
+        }))
+    }
+
+    fn subpiece(a: &Self, low_bytes: usize, out_size: usize) -> Option<Self> {
+        Some(Rc::new(Value::extract(a.clone(), low_bytes, out_size)))
+    }
+}
 
 /// How to merge conflicting valuations for a single varnode when joining states.
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
@@ -157,143 +239,6 @@ impl ValuationState {
                 new_state.valuation.add(loc, val);
             }
 
-            // Copy
-            PcodeOperation::Copy { input, .. } => {
-                let result: Rc<Value> = if input.is_const() {
-                    Rc::new(Value::const_(input.offset() as i64, input.size()))
-                } else {
-                    self.read_vn(input)
-                };
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state.valuation.add(output_vn, result);
-                }
-            }
-
-            PcodeOperation::IntAdd { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state.valuation.add(output_vn, Value::add_rc(a, b));
-                }
-            }
-
-            PcodeOperation::IntSub { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state.valuation.add(output_vn, Value::sub_rc(a, b));
-                }
-            }
-
-            PcodeOperation::IntXor { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state.valuation.add(output_vn, Value::xor_rc(a, b));
-                }
-            }
-
-            PcodeOperation::IntMult { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state.valuation.add(output_vn, Value::mul_rc(a, b));
-                }
-            }
-
-            PcodeOperation::IntOr { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state.valuation.add(output_vn, Value::or_rc(a, b));
-                }
-            }
-
-            PcodeOperation::IntAnd { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state.valuation.add(output_vn, Value::and_rc(a, b));
-                }
-            }
-
-            PcodeOperation::BoolNegate { input, .. } => {
-                let a = self.read_vn(input);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state.valuation.add(output_vn, Value::bool_negate(a));
-                }
-            }
-
-            PcodeOperation::BoolAnd { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state.valuation.add(output_vn, Value::bool_and(a, b));
-                }
-            }
-
-            PcodeOperation::BoolOr { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state.valuation.add(output_vn, Value::bool_or(a, b));
-                }
-            }
-
-            PcodeOperation::BoolXor { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state.valuation.add(output_vn, Value::bool_xor(a, b));
-                }
-            }
-
-            PcodeOperation::IntLeftShift { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    let s = std::cmp::max(a.size(), b.size());
-                    let shift_expr = Value::IntLeftShift(value::IntLeftShiftExpr(a, b, s));
-                    new_state.valuation.add(output_vn, shift_expr);
-                }
-            }
-
-            PcodeOperation::IntRightShift { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    let s = std::cmp::max(a.size(), b.size());
-                    let shift_expr = Value::IntRightShift(value::IntRightShiftExpr(a, b, s));
-                    new_state.valuation.add(output_vn, shift_expr);
-                }
-            }
-
-            PcodeOperation::IntSignedRightShift { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    let s = std::cmp::max(a.size(), b.size());
-                    let shift_expr =
-                        Value::IntSignedRightShift(value::IntSignedRightShiftExpr(a, b, s));
-                    new_state.valuation.add(output_vn, shift_expr);
-                }
-            }
-
-            PcodeOperation::IntNegate { input, .. } => {
-                let a = Rc::new(Value::const_(0, input.size()));
-                let b = self.read_vn(input);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state.valuation.add(output_vn, Value::sub_rc(a, b));
-                }
-            }
-
-            PcodeOperation::Int2Comp { input, .. } => {
-                let a = self.read_vn(input);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state.valuation.add(output_vn, Value::int_2comp(a));
-                }
-            }
-
             PcodeOperation::Load { input, .. } => {
                 let ptr = &input.pointer_location();
                 let pv = self.read_vn(ptr);
@@ -359,127 +304,14 @@ impl ValuationState {
                 }
             }
 
-            PcodeOperation::IntZExt { input, .. } => {
-                let v = self.read_vn(input);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    let out_size = output_vn.size();
-                    new_state
-                        .valuation
-                        .add(output_vn, Value::zero_extend(v, out_size));
-                }
-            }
-
-            PcodeOperation::IntSExt { input, .. } => {
-                let v = self.read_vn(input);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    let out_size = output_vn.size();
-                    new_state
-                        .valuation
-                        .add(output_vn, Value::sign_extend(v, out_size));
-                }
-            }
-
-            PcodeOperation::SubPiece { input0, input1, .. } => {
-                let v = self.read_vn(input0);
-                let byte_offset = input1.offset() as usize;
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    let out_size = output_vn.size();
-                    new_state
-                        .valuation
-                        .add(output_vn, Value::extract(v, byte_offset, out_size));
-                }
-            }
-
-            PcodeOperation::IntEqual { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state.valuation.add(output_vn, Value::int_equal(a, b));
-                }
-            }
-
-            PcodeOperation::IntSignedLess { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state.valuation.add(output_vn, Value::int_sless(a, b));
-                }
-            }
-
-            PcodeOperation::IntLess { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state.valuation.add(output_vn, Value::int_less(a, b));
-                }
-            }
-
-            PcodeOperation::PopCount { input, .. } => {
-                let a = self.read_vn(input);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state.valuation.add(output_vn, Value::popcount(a));
-                }
-            }
-
-            PcodeOperation::IntNotEqual { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state
-                        .valuation
-                        .add(output_vn, Value::int_not_equal(a, b));
-                }
-            }
-
-            PcodeOperation::IntLessEqual { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state
-                        .valuation
-                        .add(output_vn, Value::int_less_equal(a, b));
-                }
-            }
-
-            PcodeOperation::IntSignedLessEqual { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state
-                        .valuation
-                        .add(output_vn, Value::int_sless_equal(a, b));
-                }
-            }
-
-            PcodeOperation::IntCarry { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state.valuation.add(output_vn, Value::int_carry(a, b));
-                }
-            }
-
-            PcodeOperation::IntSignedCarry { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state.valuation.add(output_vn, Value::int_scarry(a, b));
-                }
-            }
-
-            PcodeOperation::IntSignedBorrow { input0, input1, .. } => {
-                let a = self.read_vn(input0);
-                let b = self.read_vn(input1);
-                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
-                    new_state.valuation.add(output_vn, Value::int_sborrow(a, b));
-                }
-            }
-
-            // Other operations we don't model produce writes of Top.
+            // Everything else is given meaning by `PcodeValue for Rc<Value>`; operations we don't
+            // model produce writes of Top.
             _ => {
-                if let Some(GeneralizedVarNode::Direct(vn)) = op.output() {
-                    // todo handle indirect
-                    new_state.valuation.add(vn, Value::Top);
+                if let Some(GeneralizedVarNode::Direct(output_vn)) = op.output() {
+                    let Ok(result) = eval(op, |vn| Ok::<_, Infallible>(self.read_vn(vn)));
+                    new_state
+                        .valuation
+                        .add(output_vn, result.unwrap_or_else(|| Rc::new(Value::Top)));
                 }
             }
         }
@@ -762,7 +594,8 @@ mod tests {
     fn transfer_bool_negate_folds_constant() {
         let state = ValuationState::new(test_arch());
         let out = reg(0x10, 1);
-        let op = PcodeOperation::BoolNegate {
+        let op = PcodeOperation::Unary {
+            op: UnaryOp::BoolNegate,
             output: out,
             input: VarNode::new_const(0, 1),
         };
@@ -778,7 +611,8 @@ mod tests {
         let out = reg(0x10, 1);
         let left = reg(0x20, 8);
         let right = reg(0x30, 8);
-        let op = PcodeOperation::BoolAnd {
+        let op = PcodeOperation::Binary {
+            op: BinaryOp::BoolAnd,
             output: out,
             input0: left,
             input1: right,
@@ -801,7 +635,8 @@ mod tests {
             flag,
             Value::int_equal(Value::entry(reg(0x30, 8)), Value::entry(reg(0x40, 8))),
         );
-        let op = PcodeOperation::BoolXor {
+        let op = PcodeOperation::Binary {
+            op: BinaryOp::BoolXor,
             output: out,
             input0: flag,
             input1: VarNode::new_const(1, 1),
@@ -831,7 +666,8 @@ mod tests {
             .add(eax, Value::entry(src) + Value::const_(1, 4));
 
         // RAX = INT_ZEXT EAX — this evicts EAX from direct_writes
-        state = state.transfer_impl(&PcodeOperation::IntZExt {
+        state = state.transfer_impl(&PcodeOperation::Unary {
+            op: UnaryOp::IntZExt,
             input: eax,
             output: rax,
         });
@@ -841,7 +677,8 @@ mod tests {
         );
 
         // ZF = (EAX == 0)
-        state = state.transfer_impl(&PcodeOperation::IntEqual {
+        state = state.transfer_impl(&PcodeOperation::Binary {
+            op: BinaryOp::IntEqual,
             output: zf,
             input0: eax,
             input1: VarNode::new_const(0, 4),
@@ -865,7 +702,8 @@ mod tests {
 
         state.valuation.add(wide, Value::entry(src));
 
-        state = state.transfer_impl(&PcodeOperation::IntEqual {
+        state = state.transfer_impl(&PcodeOperation::Binary {
+            op: BinaryOp::IntEqual,
             output: out,
             input0: upper,
             input1: VarNode::new_const(0, 2),

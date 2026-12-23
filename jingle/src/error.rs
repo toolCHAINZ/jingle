@@ -9,16 +9,12 @@ use thiserror::Error;
 pub enum JingleError {
     #[error("Error constructing p-code: {0}")]
     Sleigh(#[from] JingleSleighError),
-    #[error("Given address disassembles cleanly but does not terminate within the given bound")]
-    DisassemblyLengthBound,
     #[error("Attempted to construct an illegally-sized branch target")]
     InvalidBranchTargetSize,
     #[error("A z3 array selection operation returned something other than a bitvector")]
     UnexpectedArraySort,
     #[error("Something referenced a space that isn't declared")]
     UnmodeledSpace,
-    #[error("Tried to create a block containing zero instructions")]
-    EmptyBlock,
     #[error("Something tried to access a 0-sized varnode")]
     ZeroSizedVarnode,
     #[error("Cannot write values into constant space.")]

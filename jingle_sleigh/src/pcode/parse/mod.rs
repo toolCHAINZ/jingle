@@ -2,6 +2,7 @@ use pest::{Parser, iterators::Pairs};
 use pest_derive::Parser;
 use tracing::warn;
 
+use crate::pcode::{BinaryOp, UnaryOp};
 use crate::{IndirectVarNode, JingleSleighError, PcodeOperation, SleighArchInfo, VarNode};
 
 mod helpers;
@@ -47,7 +48,11 @@ pub(crate) fn parse_pcode(
             let pairs: Vec<_> = pair.into_inner().collect();
             let output = helpers::parse_varnode(pairs[0].clone(), info)?;
             let input = helpers::parse_varnode(pairs[1].clone(), info)?;
-            Ok(PcodeOperation::$rule { output, input })
+            Ok(PcodeOperation::Unary {
+                op: UnaryOp::$rule,
+                output,
+                input,
+            })
         }};
     }
     macro_rules! parse_binop {
@@ -56,7 +61,8 @@ pub(crate) fn parse_pcode(
             let output = helpers::parse_varnode(pairs[0].clone(), info)?;
             let input0 = helpers::parse_varnode(pairs[1].clone(), info)?;
             let input1 = helpers::parse_varnode(pairs[2].clone(), info)?;
-            Ok(PcodeOperation::$rule {
+            Ok(PcodeOperation::Binary {
+                op: BinaryOp::$rule,
                 output,
                 input0,
                 input1,
@@ -65,7 +71,12 @@ pub(crate) fn parse_pcode(
     }
 
     match pair.as_rule() {
-        Rule::COPY => parse_unop!(Copy),
+        Rule::COPY => {
+            let pairs: Vec<_> = pair.into_inner().collect();
+            let output = helpers::parse_varnode(pairs[0].clone(), info)?;
+            let input = helpers::parse_varnode(pairs[1].clone(), info)?;
+            Ok(PcodeOperation::Copy { input, output })
+        }
         Rule::LOAD => {
             let pairs: Vec<_> = pair.into_inner().collect();
             // pairs[0] = output varnode, pairs[1] = reference
@@ -195,7 +206,17 @@ pub(crate) fn parse_pcode(
             Ok(PcodeOperation::Return { input })
         }
         Rule::PIECE => parse_binop!(Piece),
-        Rule::SUBPIECE => parse_binop!(SubPiece),
+        Rule::SUBPIECE => {
+            let pairs: Vec<_> = pair.into_inner().collect();
+            let output = helpers::parse_varnode(pairs[0].clone(), info)?;
+            let input0 = helpers::parse_varnode(pairs[1].clone(), info)?;
+            let input1 = helpers::parse_varnode(pairs[2].clone(), info)?;
+            Ok(PcodeOperation::SubPiece {
+                output,
+                input0,
+                input1,
+            })
+        }
         Rule::POPCOUNT => parse_unop!(PopCount),
         Rule::LZCOUNT => parse_unop!(LzCount),
         // integer comparisons & casts
