@@ -1,8 +1,7 @@
 use std::borrow::Borrow;
 
-use crate::display::JingleDisplay;
 use im::OrdMap;
-use jingle_sleigh::{SleighArchInfo, VarNode};
+use jingle_sleigh::VarNode;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Display, Formatter};
 use std::rc::Rc;
@@ -364,15 +363,6 @@ impl ValuationSet {
     }
 }
 
-impl JingleDisplay for Location {
-    fn fmt_jingle(&self, f: &mut Formatter<'_>, info: &SleighArchInfo) -> std::fmt::Result {
-        match self {
-            Location::Direct(vn) => vn.fmt_jingle(f, info),
-            Location::Indirect(loc_expr) => loc_expr.fmt_jingle(f, info),
-        }
-    }
-}
-
 impl Display for Location {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -382,15 +372,9 @@ impl Display for Location {
     }
 }
 
-impl JingleDisplay for Valuation {
-    fn fmt_jingle(&self, f: &mut Formatter<'_>, info: &SleighArchInfo) -> std::fmt::Result {
-        // Reuse component displays for consistent formatting.
-        write!(
-            f,
-            "{} = {}",
-            self.location.display(info),
-            self.value.display(info)
-        )
+impl Display for Valuation {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} = {}", self.location, self.value)
     }
 }
 
@@ -666,42 +650,6 @@ impl Display for ValuationSet {
                 first = false;
                 let load_key = Value::load(ptr.clone(), vn.size(), vn.space_index() as u8);
                 write!(f, "[{}] = {}", load_key, val.as_ref())?;
-            }
-        }
-
-        write!(f, "}}")?;
-        Ok(())
-    }
-}
-
-impl JingleDisplay for ValuationSet {
-    fn fmt_jingle(&self, f: &mut Formatter<'_>, info: &SleighArchInfo) -> std::fmt::Result {
-        write!(f, "Valuation {{")?;
-        let mut first = true;
-
-        // Direct writes (vn -> val)
-        for (vn, val) in self.direct_writes.items() {
-            if !first {
-                write!(f, ", ")?;
-            }
-            first = false;
-            write!(f, "{} = {}", vn.display(info), val.as_ref().display(info))?;
-        }
-
-        // Indirect writes ([ptr_expr] -> val)
-        for (ptr, inner_map) in &self.indirect_writes {
-            for (vn, val) in inner_map.items() {
-                if !first {
-                    write!(f, ", ")?;
-                }
-                first = false;
-                let load_key = Value::load(ptr.clone(), vn.size(), vn.space_index() as u8);
-                write!(
-                    f,
-                    "[{}] = {}",
-                    load_key.display(info),
-                    val.as_ref().display(info)
-                )?;
             }
         }
 

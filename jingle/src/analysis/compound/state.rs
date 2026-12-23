@@ -9,12 +9,18 @@ use crate::analysis::{
     },
 };
 use itertools::iproduct;
-use jingle_sleigh::{JingleDisplay, SleighArchInfo};
+use jingle_sleigh::SleighArchInfo;
 use std::cmp::Ordering;
 use std::fmt::Debug;
 use std::fmt::Display;
 use std::fmt::LowerHex;
-use std::hash::Hash;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+fn stable_hash<T: Hash>(t: &T) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    t.hash(&mut hasher);
+    hasher.finish()
+}
 
 macro_rules! named_tuple {
     // capture: struct name, first field, then repeated `ident: TypeIdent`
@@ -61,20 +67,8 @@ macro_rules! named_tuple {
                 write!(f, "(")?;
                 self.$first_field.fmt(f)?;
                 $(
-                    write!(f, ",")?;
-                    self.$field.fmt(f)?;
-                )+
-                write!(f, ")")
-            }
-        }
-
-        impl<$F: JingleDisplay, $( $T: JingleDisplay ),+> JingleDisplay for $name<$F, $( $T ),+> {
-            fn fmt_jingle(&self, f: &mut std::fmt::Formatter<'_>, ctx: &SleighArchInfo) -> std::fmt::Result {
-                write!(f, "(")?;
-                self.$first_field.fmt_jingle(f, ctx)?;
-                $(
                     write!(f, ", ")?;
-                    self.$field.fmt_jingle(f, ctx)?;
+                    self.$field.fmt(f)?;
                 )+
                 write!(f, ")")
             }
@@ -166,11 +160,12 @@ macro_rules! named_tuple {
             }
 
             fn model_id(&self) -> String {
-                // Start with the first component's model id and append
-                // StateDisplayWrapper forms for the remaining components.
+                // Start with the first component's model id and append hashes of the
+                // remaining components. These ids name SMT constants, so they must not be
+                // built from `Display`, whose output depends on the current arch info.
                 let mut id = self.$first_field.model_id();
                 $(
-                    id = format!("{}_{}", id, &self.$field);
+                    id = format!("{}_{:016x}", id, stable_hash(&self.$field));
                 )+
                 id
             }

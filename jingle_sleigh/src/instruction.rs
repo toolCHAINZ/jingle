@@ -5,6 +5,7 @@ use crate::ffi::instruction::bridge::InstructionFFI;
 use crate::pcode::PcodeOperation;
 use crate::{OpCode, VarNode};
 use serde::{Deserialize, Serialize};
+use std::fmt::{Display, Formatter};
 
 /// A rust representation of a SLEIGH assembly instruction
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -178,6 +179,16 @@ impl Instruction {
                 arch_info.default_code_space_index(),
             ),
         });
+    }
+}
+
+impl Display for Instruction {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        writeln!(f, "{}", self.disassembly)?;
+        for op in &self.ops {
+            writeln!(f, "\t{op}")?;
+        }
+        Ok(())
     }
 }
 

@@ -1,15 +1,12 @@
-use crate::{analysis::cpa::lattice::JoinSemiLattice, display::JingleDisplay};
+use crate::analysis::cpa::lattice::JoinSemiLattice;
 use jingle_sleigh::{SleighArchInfo, VarNode};
 use serde::{Deserialize, Serialize};
+use std::ops::{Add, Mul, Sub};
 use std::rc::Rc;
 use std::{
     borrow::Borrow,
     ops::{BitAnd, BitXor, Deref},
     sync::atomic::{AtomicU64, Ordering},
-};
-use std::{
-    fmt::Formatter,
-    ops::{Add, Mul, Sub},
 };
 
 /// Global atomic counter used exclusively by [`Value::fresh_unique`] to mint
@@ -2402,16 +2399,6 @@ impl Simplify for Int2CompExpr {
     }
 }
 
-fn fmt_operand_jingle(f: &mut Formatter<'_>, v: &Value, info: &SleighArchInfo) -> std::fmt::Result {
-    if v.is_compound() {
-        write!(f, "(")?;
-        v.fmt_jingle(f, info)?;
-        write!(f, ")")
-    } else {
-        v.fmt_jingle(f, info)
-    }
-}
-
 fn fmt_operand(f: &mut std::fmt::Formatter<'_>, v: &Value) -> std::fmt::Result {
     if v.is_compound() {
         write!(f, "({v})")
@@ -2428,178 +2415,6 @@ fn fmt_operand_hex(f: &mut std::fmt::Formatter<'_>, v: &Value) -> std::fmt::Resu
     }
 }
 
-impl JingleDisplay for Value {
-    fn fmt_jingle(&self, f: &mut Formatter<'_>, info: &SleighArchInfo) -> std::fmt::Result {
-        match self {
-            Value::Entry(Entry(vn)) => write!(f, "{}", vn.display(info)),
-            Value::Const(vn) => {
-                // print constant offset in hex (retain prior appearance)
-                write!(f, "{:#x}", vn.as_ref().offset())
-            }
-            Value::Offset(Offset(vn, con)) => {
-                write!(f, "offset({},{})", vn.display(info), con.display(info))
-            }
-            Value::Mul(MulExpr(a, b, _)) => {
-                fmt_operand_jingle(f, a.as_ref(), info)?;
-                write!(f, "*")?;
-                fmt_operand_jingle(f, b.as_ref(), info)
-            }
-            Value::Add(AddExpr(a, b, _)) => {
-                fmt_operand_jingle(f, a.as_ref(), info)?;
-                write!(f, "+")?;
-                fmt_operand_jingle(f, b.as_ref(), info)
-            }
-            Value::Sub(SubExpr(a, b, _)) => {
-                fmt_operand_jingle(f, a.as_ref(), info)?;
-                write!(f, "-")?;
-                fmt_operand_jingle(f, b.as_ref(), info)
-            }
-            Value::Choice(Choice(a, b, _)) => {
-                fmt_operand_jingle(f, a.as_ref(), info)?;
-                write!(f, "||")?;
-                fmt_operand_jingle(f, b.as_ref(), info)
-            }
-            Value::Xor(XorExpr(a, b, _)) => {
-                fmt_operand_jingle(f, a.as_ref(), info)?;
-                write!(f, "^")?;
-                fmt_operand_jingle(f, b.as_ref(), info)
-            }
-            Value::Or(OrExpr(a, b, _)) => {
-                fmt_operand_jingle(f, a.as_ref(), info)?;
-                write!(f, "|")?;
-                fmt_operand_jingle(f, b.as_ref(), info)
-            }
-            Value::And(AndExpr(a, b, _)) => {
-                fmt_operand_jingle(f, a.as_ref(), info)?;
-                write!(f, "&")?;
-                fmt_operand_jingle(f, b.as_ref(), info)
-            }
-            Value::BoolNegate(BoolNegateExpr(a)) => {
-                write!(f, "!")?;
-                fmt_operand_jingle(f, a.as_ref(), info)
-            }
-            Value::BoolAnd(BoolAndExpr(a, b)) => {
-                fmt_operand_jingle(f, a.as_ref(), info)?;
-                write!(f, "&&")?;
-                fmt_operand_jingle(f, b.as_ref(), info)
-            }
-            Value::BoolOr(BoolOrExpr(a, b)) => {
-                fmt_operand_jingle(f, a.as_ref(), info)?;
-                write!(f, "||")?;
-                fmt_operand_jingle(f, b.as_ref(), info)
-            }
-            Value::BoolXor(BoolXorExpr(a, b)) => {
-                fmt_operand_jingle(f, a.as_ref(), info)?;
-                write!(f, "^^")?;
-                fmt_operand_jingle(f, b.as_ref(), info)
-            }
-            Value::IntLeftShift(IntLeftShiftExpr(a, b, _)) => {
-                fmt_operand_jingle(f, a.as_ref(), info)?;
-                write!(f, "<<")?;
-                fmt_operand_jingle(f, b.as_ref(), info)
-            }
-            Value::IntRightShift(IntRightShiftExpr(a, b, _)) => {
-                fmt_operand_jingle(f, a.as_ref(), info)?;
-                write!(f, ">>")?;
-                fmt_operand_jingle(f, b.as_ref(), info)
-            }
-            Value::IntSignedRightShift(IntSignedRightShiftExpr(a, b, _)) => {
-                fmt_operand_jingle(f, a.as_ref(), info)?;
-                write!(f, "s>>")?;
-                fmt_operand_jingle(f, b.as_ref(), info)
-            }
-            Value::Load(Load(a, size, space)) => {
-                let name = info
-                    .get_space(*space as usize)
-                    .ok_or(std::fmt::Error)?
-                    .name
-                    .as_str();
-                write!(f, "*[{name}]")?;
-                fmt_operand_jingle(f, a.as_ref(), info)?;
-                write!(f, ":{size}")
-            }
-            Value::ZeroExtend(ZeroExtend(a, s)) => {
-                write!(f, "zext(")?;
-                a.as_ref().fmt_jingle(f, info)?;
-                write!(f, ", {s})")
-            }
-            Value::SignExtend(SignExtend(a, s)) => {
-                write!(f, "sext(")?;
-                a.as_ref().fmt_jingle(f, info)?;
-                write!(f, ", {s})")
-            }
-            Value::Extract(Extract(a, off, s)) => {
-                write!(f, "extract(")?;
-                a.as_ref().fmt_jingle(f, info)?;
-                write!(f, ", {off}:{s})")
-            }
-            Value::IntEqual(IntEqual(a, b)) => {
-                fmt_operand_jingle(f, a.as_ref(), info)?;
-                write!(f, "==")?;
-                fmt_operand_jingle(f, b.as_ref(), info)
-            }
-            Value::IntSLess(IntSLess(a, b)) => {
-                fmt_operand_jingle(f, a.as_ref(), info)?;
-                write!(f, "s<")?;
-                fmt_operand_jingle(f, b.as_ref(), info)
-            }
-            Value::IntLess(IntLess(a, b)) => {
-                fmt_operand_jingle(f, a.as_ref(), info)?;
-                write!(f, "u<")?;
-                fmt_operand_jingle(f, b.as_ref(), info)
-            }
-            Value::PopCount(PopCount(a)) => {
-                write!(f, "popcount(")?;
-                a.as_ref().fmt_jingle(f, info)?;
-                write!(f, ")")
-            }
-            Value::Int2Comp(Int2CompExpr(a, _)) => {
-                write!(f, "int_2comp(")?;
-                a.as_ref().fmt_jingle(f, info)?;
-                write!(f, ")")
-            }
-            Value::IntNotEqual(IntNotEqual(a, b)) => {
-                fmt_operand_jingle(f, a.as_ref(), info)?;
-                write!(f, "!=")?;
-                fmt_operand_jingle(f, b.as_ref(), info)
-            }
-            Value::IntLessEqual(IntLessEqual(a, b)) => {
-                fmt_operand_jingle(f, a.as_ref(), info)?;
-                write!(f, "u<=")?;
-                fmt_operand_jingle(f, b.as_ref(), info)
-            }
-            Value::IntSLessEqual(IntSLessEqual(a, b)) => {
-                fmt_operand_jingle(f, a.as_ref(), info)?;
-                write!(f, "s<=")?;
-                fmt_operand_jingle(f, b.as_ref(), info)
-            }
-            Value::IntCarry(IntCarry(a, b)) => {
-                write!(f, "carry(")?;
-                a.as_ref().fmt_jingle(f, info)?;
-                write!(f, ",")?;
-                b.as_ref().fmt_jingle(f, info)?;
-                write!(f, ")")
-            }
-            Value::IntSCarry(IntSCarry(a, b)) => {
-                write!(f, "scarry(")?;
-                a.as_ref().fmt_jingle(f, info)?;
-                write!(f, ",")?;
-                b.as_ref().fmt_jingle(f, info)?;
-                write!(f, ")")
-            }
-            Value::IntSBorrow(IntSBorrow(a, b)) => {
-                write!(f, "sborrow(")?;
-                a.as_ref().fmt_jingle(f, info)?;
-                write!(f, ",")?;
-                b.as_ref().fmt_jingle(f, info)?;
-                write!(f, ")")
-            }
-            Value::Bind(u) => write!(f, "bind({}, {})", u.id(), u.size()),
-            Value::Top => write!(f, "⊤"),
-        }
-    }
-}
-
 impl std::fmt::Display for Value {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -2608,7 +2423,7 @@ impl std::fmt::Display for Value {
                 write!(f, "{}", vn)
             }
             Value::Const(vn) => {
-                // Print constant offset in hex (consistent with jingle display)
+                // Print constant offset in hex
                 write!(f, "{:#x}", vn.as_ref().offset())
             }
             Value::Offset(Offset(vn, off)) => {
@@ -2684,8 +2499,11 @@ impl std::fmt::Display for Value {
                 fmt_operand(f, b.as_ref())
             }
             Value::Load(Load(a, size, space)) => {
-                // Load(child)
-                write!(f, "*[{space}]")?;
+                let arch = SleighArchInfo::current();
+                match arch.as_ref().and_then(|a| a.get_space(*space as usize)) {
+                    Some(space) => write!(f, "*[{}]", space.name)?,
+                    None => write!(f, "*[{space}]")?,
+                }
                 fmt_operand(f, a.as_ref())?;
                 write!(f, ":{size}")
             }
@@ -2752,7 +2570,7 @@ impl std::fmt::LowerHex for Value {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Value::Entry(Entry(vn)) => {
-                // VarNode doesn't implement LowerHex; fall back to Display
+                // Use Display so that registers are printed by name
                 write!(f, "{}", vn)
             }
             Value::Const(vn) => {

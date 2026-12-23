@@ -1,6 +1,5 @@
 use crate::varnode::{ResolvedIndirectVarNode, ResolvedVarnode};
-use jingle_sleigh::display::JingleDisplayWrapper;
-use jingle_sleigh::{JingleDisplay, SleighArchInfo, VarNode};
+use jingle_sleigh::{SleighArchInfo, VarNode};
 use pyo3::pyclass;
 use std::fmt::{Display, Formatter};
 
@@ -18,15 +17,15 @@ pub struct PythonResolvedVarNode {
 
 impl Display for PythonResolvedVarNode {
     fn fmt(&self, f: &mut Formatter) -> std::fmt::Result {
-        self.inner.fmt_jingle(f, &self.info)
+        Display::fmt(&self.info.display(&self.inner), f)
     }
 }
 
-impl From<JingleDisplayWrapper<'_, ResolvedVarnode>> for PythonResolvedVarNode {
-    fn from(value: JingleDisplayWrapper<ResolvedVarnode>) -> Self {
+impl PythonResolvedVarNode {
+    pub fn new(inner: ResolvedVarnode, info: &SleighArchInfo) -> Self {
         Self {
-            inner: value.inner().clone(),
-            info: value.info().clone(),
+            inner,
+            info: info.clone(),
         }
     }
 }

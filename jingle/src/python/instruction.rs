@@ -1,9 +1,7 @@
 use crate::sleigh::Instruction;
 use crate::sleigh::context::loaded::LoadedSleighContext;
 use jingle_sleigh::SleighArchInfo;
-use jingle_sleigh::display::JingleDisplay;
 use pyo3::{pyclass, pymethods};
-use std::borrow::Borrow;
 use std::fmt::{Display, Formatter};
 
 #[pyclass(str, name = "Instruction")]
@@ -14,27 +12,27 @@ pub struct PythonInstruction {
 }
 
 impl PythonInstruction {
-    pub fn new<T: Borrow<SleighArchInfo>>(instruction: &Instruction, ctx: T) -> Self {
+    pub fn new(instruction: &Instruction, info: &SleighArchInfo) -> Self {
         Self {
             instruction: instruction.clone(),
-            info: ctx.borrow().clone(),
+            info: info.clone(),
         }
     }
     pub fn instruction(&self) -> &Instruction {
         &self.instruction
     }
     pub fn read_from_ctx(ctx: &LoadedSleighContext, offset: u64) -> Option<Self> {
-        ctx.instruction_at(offset).map(|i| PythonInstruction {
-            instruction: i,
-            info: ctx.arch_info().clone(),
-        })
+        ctx.instruction_at(offset)
+            .map(|instruction| PythonInstruction {
+                instruction,
+                info: ctx.arch_info().clone(),
+            })
     }
 }
 
 impl Display for PythonInstruction {
     fn fmt(&self, f: &mut Formatter) -> std::fmt::Result {
-        let d = self.instruction.display(&self.info);
-        d.fmt(f)
+        Display::fmt(&self.info.display(&self.instruction), f)
     }
 }
 

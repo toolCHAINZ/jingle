@@ -3,7 +3,6 @@ use crate::analysis::cpa::residue::EmptyResidue;
 use crate::analysis::cpa::state::{AbstractState, MergeOutcome, Successor};
 use crate::analysis::cpa::{ConfigurableProgramAnalysis, IntoState};
 use crate::analysis::varnode_map::VarNodeMap;
-use crate::display::JingleDisplay;
 use crate::modeling::expression::apply_to_bvs;
 use crate::modeling::machine::cpu::concrete::ConcretePcodeAddress;
 use jingle_sleigh::{GeneralizedVarNode, PcodeOperation, SleighArchInfo, SpaceType, VarNode};
@@ -65,17 +64,17 @@ impl Hash for SmtVal {
     }
 }
 
-impl JingleDisplay for SmtVal {
-    fn fmt_jingle(&self, f: &mut Formatter<'_>, info: &SleighArchInfo) -> std::fmt::Result {
+impl Display for SmtVal {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             SmtVal::Top => write!(f, "⊤"),
             SmtVal::Val(v) => write!(f, "{}", v),
-            SmtVal::Load(ptr) => write!(f, "Load({})", ptr.display(info)),
+            SmtVal::Load(ptr) => write!(f, "Load({})", ptr),
             SmtVal::Or(pair) => write!(
                 f,
                 "({}||{})",
-                pair.as_ref().0.display(info),
-                pair.as_ref().1.display(info)
+                pair.as_ref().0,
+                pair.as_ref().1
             ),
         }
     }
@@ -189,8 +188,8 @@ impl SmtValuationState {
             return SmtVal::Val(cached.clone());
         }
 
-        let display_str = format!("{}", vn.display(&self.arch_info));
-        let sanitized = display_str.replace(' ', "_");
+        // This names an SMT constant, so avoid `Display`, which depends on the current arch info.
+        let sanitized = format!("{vn:x}");
         // Include the state's unique id in the entry variable name to avoid collisions
         // between different analysis invocations / starting states.
         let base = format!("entry_{}_{}", sanitized, self.id);
@@ -204,7 +203,7 @@ impl SmtValuationState {
             return SmtVal::Val(bv);
         }
 
-        // Otherwise, pick a deterministic name (based on the varnode display) and remember it.
+        // Otherwise, pick a deterministic name (based on the varnode) and remember it.
         // Use `new_const` with this deterministic name so future requests for the same varnode
         // produce a BV with the same printed name (avoids duplicate hints getting different `!n` suffixes).
         let chosen_name = base;
@@ -619,16 +618,6 @@ impl AbstractState for SmtValuationState {
 
 impl Display for SmtValuationState {
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-        let mut hasher = DefaultHasher::new();
-        self.hash(&mut hasher);
-        let hash_value = hasher.finish();
-        write!(f, "Hash({:016x})", hash_value)
-    }
-}
-
-impl JingleDisplay for SmtValuationState {
-    fn fmt_jingle(&self, f: &mut Formatter<'_>, info: &SleighArchInfo) -> std::fmt::Result {
-        // Render the written locations in a concise form using the Sleigh arch display context.
         write!(f, "SmtValuationState {{")?;
         let mut first = true;
         for (vn, val) in self.written_locations.iter() {
@@ -636,8 +625,7 @@ impl JingleDisplay for SmtValuationState {
                 write!(f, ", ")?;
             }
             first = false;
-            // Use the JingleDisplay implementations for VarNode and SmtVal
-            write!(f, "{} = {}", vn.display(info), val.display(info))?;
+            write!(f, "{} = {}", vn, val)?;
         }
         write!(f, "}}")?;
         Ok(())

@@ -2,7 +2,6 @@ use crate::analysis::cpa::lattice::JoinSemiLattice;
 use crate::analysis::cpa::state::{
     AbstractState, LocationState, MergeOutcome, PcodeLocation, Successor,
 };
-use crate::display::JingleDisplay;
 use crate::modeling::machine::cpu::concrete::ConcretePcodeAddress;
 use jingle_sleigh::{IndirectVarNode, PcodeOperation};
 use std::borrow::Borrow;
@@ -22,20 +21,6 @@ pub enum PcodeAddressLattice {
     Const(ConcretePcodeAddress),
     Indirect(IndirectVarNode),
     Top,
-}
-
-impl JingleDisplay for PcodeAddressLattice {
-    fn fmt_jingle(
-        &self,
-        f: &mut Formatter<'_>,
-        info: &jingle_sleigh::SleighArchInfo,
-    ) -> std::fmt::Result {
-        match self {
-            PcodeAddressLattice::Const(addr) => write!(f, "{:x}", addr),
-            PcodeAddressLattice::Indirect(ivn) => ivn.fmt_jingle(f, info),
-            PcodeAddressLattice::Top => write!(f, "Top"),
-        }
-    }
 }
 
 impl Debug for PcodeAddressLattice {

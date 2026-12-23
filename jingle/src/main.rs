@@ -1,7 +1,6 @@
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use hex::decode;
-use jingle::display::JingleDisplay;
 use jingle::modeling::machine::memory::MemoryState;
 use jingle_sleigh::Instruction;
 use jingle_sleigh::context::SleighContextBuilder;
@@ -150,12 +149,9 @@ fn disassemble(
 }
 
 fn lift(config: &JingleConfig, architecture: String, hex_bytes: String) -> anyhow::Result<()> {
-    let (sleigh, instrs) = get_instructions(config, architecture, hex_bytes)?;
-    let info = sleigh.arch_info();
-    for instr in instrs {
+    for instr in get_instructions(config, architecture, hex_bytes)?.1 {
         for x in instr.ops {
-            let x_disp = x.display(info);
-            println!("{x_disp}")
+            println!("{x}")
         }
     }
     Ok(())

@@ -1,5 +1,4 @@
 pub mod analysis;
-pub mod display;
 mod error;
 pub mod modeling;
 #[cfg(feature = "pyo3")]
