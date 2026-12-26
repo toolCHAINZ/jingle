@@ -143,6 +143,8 @@ where
                     new_states += 1;
                 } else {
                     tracing::trace!("    State stopped (already covered)");
+                    // The state isn't kept, but the source still has a successor
+                    reducer.stopped_state(state_idx, &op_ref);
                     stopped_states += 1;
                 }
             }

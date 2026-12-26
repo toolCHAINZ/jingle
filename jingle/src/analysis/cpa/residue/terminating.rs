@@ -76,6 +76,15 @@ where
         self.terminating_indices.insert(merged_idx);
     }
 
+    /// The source state has a successor, even though that successor was already covered.
+    fn stopped_state(
+        &mut self,
+        source_idx: usize,
+        _op: &Option<crate::analysis::pcode_store::PcodeOpRef<'a>>,
+    ) {
+        self.terminating_indices.remove(&source_idx);
+    }
+
     fn new() -> Self {
         Self::default()
     }
@@ -126,5 +135,53 @@ where
 
     fn make<'op>(&self) -> Self::Reducer<'op> {
         TerminatingReducer::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::analysis::Analysis;
+    use crate::analysis::cpa::RunnableConfigurableProgramAnalysis;
+    use crate::analysis::cpa::lattice::pcode::PcodeAddressLattice;
+    use crate::analysis::location::{BasicLocationAnalysis, CallBehavior};
+    use crate::analysis::pcode_store::{PcodeOpRef, PcodeStore};
+    use crate::modeling::machine::cpu::concrete::ConcretePcodeAddress;
+    use jingle_sleigh::{IndirectVarNode, PcodeOperation, VarNode};
+    use std::borrow::Borrow;
+
+    /// A branch whose arms, at 0x10 and 0x20, rejoin at 0x30.
+    struct Diamond;
+
+    impl<'a> PcodeStore<'a> for Diamond {
+        fn get_pcode_op_at<T: Borrow<ConcretePcodeAddress>>(
+            &'a self,
+            addr: T,
+        ) -> Option<PcodeOpRef<'a>> {
+            let ram = |addr: u64| VarNode::new(addr, 8u32, 1u32);
+            let reg = |offset: u64, size: u32| VarNode::new(offset, size, 2u32);
+            let addr = addr.borrow();
+            let op = match (addr.machine(), addr.pcode()) {
+                (0x0, 0) => PcodeOperation::CBranch {
+                    input0: ram(0x10),
+                    input1: reg(0x40, 1),
+                },
+                (0x0, 1) => PcodeOperation::Fallthrough { input: ram(0x20) },
+                (0x10 | 0x20, 0) => PcodeOperation::Fallthrough { input: ram(0x30) },
+                (0x30, 0) => PcodeOperation::BranchInd {
+                    input: IndirectVarNode::new(reg(8, 8), 8usize, 1usize),
+                },
+                _ => return None,
+            };
+            Some(PcodeOpRef::from(op))
+        }
+    }
+
+    #[test]
+    fn state_before_a_rejoin_is_not_terminal() {
+        let analysis = BasicLocationAnalysis::new(CallBehavior::Branch).with_residue(TERMINATING);
+        let ends = analysis.run(&Diamond, ConcretePcodeAddress::from(0x0));
+        assert_eq!(ends.len(), 1, "{ends:?}");
+        assert!(matches!(ends[0].inner(), PcodeAddressLattice::Indirect(_)));
     }
 }

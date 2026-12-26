@@ -23,6 +23,7 @@ use crate::analysis::cpa::{ConfigurableProgramAnalysis, state::AbstractState};
 /// Notes:
 /// - `new_state` is called for every observed transition A => B with their indices.
 /// - `merged_state` is called when states are merged, providing source and merged indices.
+/// - `stopped_state` is called when a transition leads to an already covered state.
 /// - `finalize` receives ownership of the `reached` vector to produce final output.
 pub trait Residue<'a, S> {
     type Output;
@@ -46,6 +47,14 @@ pub trait Residue<'a, S> {
         _op: &Option<PcodeOpRef<'a>>,
     ) {
     }
+
+    /// Called when a transition's destination is dropped because `reached` already covers it.
+    ///
+    /// The destination has no index of its own, but the source still has a successor.
+    ///
+    /// `source_idx` is the index of the state that produced the transition.
+    /// `op` is the optional pcode operation that caused this transition.
+    fn stopped_state(&mut self, _source_idx: usize, _op: &Option<PcodeOpRef<'a>>) {}
 
     /// Construct a new instance of the residue collector.
     fn new() -> Self;
