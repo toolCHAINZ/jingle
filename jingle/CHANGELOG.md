@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1](https://github.com/toolCHAINZ/jingle/compare/jingle-v0.7.0...jingle-v0.7.1) - 2026-12-26
+
+### Fixed
+
+- report successors dropped by the stop operator to reducers ([#315](https://github.com/toolCHAINZ/jingle/pull/315))
+
 ## [0.7.0](https://github.com/toolCHAINZ/jingle/compare/jingle-v0.6.40...jingle-v0.7.0) - 2026-12-23
 
 ### Added
